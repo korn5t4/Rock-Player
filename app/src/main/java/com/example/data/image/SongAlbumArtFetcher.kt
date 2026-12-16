@@ -36,6 +36,7 @@ import kotlin.math.abs
  * 4. Supplies the cached disk file directly to Coil's downsampling decoder pipeline,
  *    allowing hardware-accelerated, low-memory thumbnail rendering.
  */
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
 class SongAlbumArtFetcher(
     private val context: Context,
     private val song: Song,

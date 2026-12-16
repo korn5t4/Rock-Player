@@ -28,12 +28,15 @@ import kotlin.math.abs
  */
 object AlbumArtResolver {
 
-    private val memoryCache = java.util.concurrent.ConcurrentHashMap<String, Uri>()
-    private val dirPicturesCache = java.util.concurrent.ConcurrentHashMap<String, List<File>>()
+    private const val MAX_MEMORY_CACHE_ENTRIES = 512
+    private const val MAX_DIR_CACHE_ENTRIES = 128
+
+    private val memoryCache = android.util.LruCache<String, Uri>(MAX_MEMORY_CACHE_ENTRIES)
+    private val dirPicturesCache = android.util.LruCache<String, List<File>>(MAX_DIR_CACHE_ENTRIES)
 
     fun clearCaches() {
-        memoryCache.clear()
-        dirPicturesCache.clear()
+        memoryCache.evictAll()
+        dirPicturesCache.evictAll()
     }
 
     val STANDARD_ART_NAMES = listOf(
@@ -153,11 +156,11 @@ object AlbumArtResolver {
     suspend fun resolveAlbumArt(context: Context, song: Song?): Uri? = withContext(Dispatchers.IO) {
         if (song == null) return@withContext null
 
-        memoryCache[song.id]?.let { return@withContext it }
+        memoryCache.get(song.id)?.let { return@withContext it }
 
         val uri = resolveAlbumArtUncached(context, song)
         if (uri != null) {
-            memoryCache[song.id] = uri
+            memoryCache.put(song.id, uri)
         }
         uri
     }
@@ -295,13 +298,16 @@ object AlbumArtResolver {
 
         val baseName = audioFile.nameWithoutExtension.lowercase(Locale.ROOT)
 
-        // Read parent directory pictures once and cache in memory for all sibling audio tracks
-        val pics = dirPicturesCache.getOrPut(parentDir.absolutePath) {
-            try {
+        // Read parent directory pictures once and cache in bounded LruCache for all sibling audio tracks
+        val dirPath = parentDir.absolutePath
+        val pics = dirPicturesCache.get(dirPath) ?: run {
+            val scanned = try {
                 parentDir.listFiles { f -> f.isFile && f.length() > 0 && isPictureFile(f.name) }?.toList() ?: emptyList()
             } catch (e: Exception) {
                 emptyList()
             }
+            dirPicturesCache.put(dirPath, scanned)
+            scanned
         }
         if (pics.isEmpty()) return null
 

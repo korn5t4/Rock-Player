@@ -72,6 +72,7 @@ import kotlinx.coroutines.launch
 fun UsbExplorerDialog(
     device: UsbStorageDevice,
     skin: PlayerSkinTheme,
+    showSongQualityAndType: Boolean = false,
     onDismiss: () -> Unit,
     onExploreDirectory: suspend (device: UsbStorageDevice, currentPath: String?, treeUri: Uri?) -> List<UsbFileItem>,
     onPlayFileDirect: (item: UsbFileItem, device: UsbStorageDevice) -> Unit,
@@ -343,6 +344,7 @@ fun UsbExplorerDialog(
                                 UsbFileItemRow(
                                     item = item,
                                     skin = skin,
+                                    showSongQualityAndType = showSongQualityAndType,
                                     onFolderClick = {
                                         navStack.add(Pair(item.name, item.pathOrDocId))
                                         loadCurrentDirectory()
@@ -368,7 +370,7 @@ fun UsbExplorerDialog(
                         onClick = onDismiss,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp),
-                        border = ButtonDefaults.outlinedButtonBorder.copy(
+                        border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
                             brush = androidx.compose.ui.graphics.SolidColor(Color.Gray.copy(alpha = 0.5f))
                         ),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.LightGray)
@@ -412,6 +414,7 @@ fun UsbExplorerDialog(
 private fun UsbFileItemRow(
     item: UsbFileItem,
     skin: PlayerSkinTheme,
+    showSongQualityAndType: Boolean = false,
     onFolderClick: () -> Unit,
     onPlayClick: () -> Unit
 ) {
@@ -462,7 +465,7 @@ private fun UsbFileItemRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (!item.isDirectory) {
+                    if (!item.isDirectory && showSongQualityAndType) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(3.dp))

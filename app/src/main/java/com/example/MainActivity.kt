@@ -28,24 +28,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Enable show when locked on Android O_MR1+ (API 27+)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
-            setTurnScreenOn(true)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-            )
-        }
-
         setContent {
             // Check permissions for hardware visualizer, notifications, and media store
             val permissionLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestMultiplePermissions()
             ) { permissions ->
                 val audioGranted = permissions[Manifest.permission.RECORD_AUDIO] == true
+                if (audioGranted) {
+                    viewModel.onAudioPermissionGranted()
+                }
                 val storageGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     permissions[Manifest.permission.READ_MEDIA_AUDIO] == true
                 } else {

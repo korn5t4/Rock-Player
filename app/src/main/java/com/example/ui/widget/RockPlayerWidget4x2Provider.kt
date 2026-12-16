@@ -218,16 +218,24 @@ class RockPlayerWidget4x2Provider : AppWidgetProvider() {
                 // 10. Update Equalizer Preset Badge
                 views.setTextViewText(R.id.widget_4x2_eq_label, "EQ: ${currentPreset.uppercase(Locale.ROOT)}")
 
+                val prefs = com.example.data.preferences.PlayerPreferences(context)
+                val showQuality = prefs.showSongQualityAndType
+
                 // 11. Update Track Details
                 if (currentSong != null) {
                     views.setTextViewText(R.id.widget_4x2_track_title, currentSong.title)
                     views.setTextViewText(R.id.widget_4x2_track_artist, currentSong.artist)
 
-                    val formatLabel = if (currentSong.isHiRes) "HI-RES FLAC" else currentSong.format
-                    views.setTextViewText(R.id.widget_4x2_format_badge, formatLabel)
-
-                    val specs = "${currentSong.album} • ${currentSong.bitrateKbps} kbps"
-                    views.setTextViewText(R.id.widget_4x2_audio_specs, specs)
+                    if (showQuality) {
+                        views.setViewVisibility(R.id.widget_4x2_format_badge, android.view.View.VISIBLE)
+                        val formatLabel = if (currentSong.isHiRes) "HI-RES FLAC" else currentSong.format
+                        views.setTextViewText(R.id.widget_4x2_format_badge, formatLabel)
+                        val specs = "${currentSong.album} • ${currentSong.bitrateKbps} kbps"
+                        views.setTextViewText(R.id.widget_4x2_audio_specs, specs)
+                    } else {
+                        views.setViewVisibility(R.id.widget_4x2_format_badge, android.view.View.GONE)
+                        views.setTextViewText(R.id.widget_4x2_audio_specs, currentSong.album)
+                    }
 
                     val progress = if (durationMs > 0) {
                         ((positionMs * 100) / durationMs).toInt().coerceIn(0, 100)
@@ -246,8 +254,14 @@ class RockPlayerWidget4x2Provider : AppWidgetProvider() {
                 } else {
                     views.setTextViewText(R.id.widget_4x2_track_title, "Rock Player")
                     views.setTextViewText(R.id.widget_4x2_track_artist, "Tap to start playback")
-                    views.setTextViewText(R.id.widget_4x2_format_badge, "HI-RES")
-                    views.setTextViewText(R.id.widget_4x2_audio_specs, "Studio Deck • 24-bit / 96kHz")
+                    if (showQuality) {
+                        views.setViewVisibility(R.id.widget_4x2_format_badge, android.view.View.VISIBLE)
+                        views.setTextViewText(R.id.widget_4x2_format_badge, "HI-RES")
+                        views.setTextViewText(R.id.widget_4x2_audio_specs, "Studio Deck • 24-bit / 96kHz")
+                    } else {
+                        views.setViewVisibility(R.id.widget_4x2_format_badge, android.view.View.GONE)
+                        views.setTextViewText(R.id.widget_4x2_audio_specs, "Studio Deck • Rock Album")
+                    }
                     views.setProgressBar(R.id.widget_4x2_progress_bar, 100, 0, false)
                     views.setTextViewText(R.id.widget_4x2_time_elapsed, "00:00")
                     views.setTextViewText(R.id.widget_4x2_time_total, "00:00")

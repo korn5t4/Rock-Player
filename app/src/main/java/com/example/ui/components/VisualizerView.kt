@@ -1,11 +1,10 @@
 package com.example.ui.components
 
 import android.net.Uri
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -24,18 +23,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.ShowChart
 import androidx.compose.material.icons.filled.SurroundSound
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -57,6 +60,7 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.example.data.model.VisualizerMode
 import com.example.ui.theme.PlayerSkinTheme
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -79,6 +83,9 @@ fun RealTimeVisualizerView(
     onModeChange: (VisualizerMode) -> Unit,
     albumArtUri: Uri? = null,
     peaks: FloatArray? = null,
+    barsFlow: StateFlow<FloatArray>? = null,
+    peaksFlow: StateFlow<FloatArray>? = null,
+    waveformFlow: StateFlow<FloatArray>? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -100,7 +107,7 @@ fun RealTimeVisualizerView(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Visualizer Canvas & Artwork Container
+        // Visualizer Canvas & Artwork Container — only subscribes to the active mode's flow!
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -111,14 +118,40 @@ fun RealTimeVisualizerView(
         ) {
             when (mode) {
                 VisualizerMode.SPECTRUM_BARS -> {
-                    SpectrumBarsCanvas(bars = bars, peaks = peaks, skin = skin)
+                    if (barsFlow != null) {
+                        val barsState = barsFlow.collectAsState()
+                        val peaksState = peaksFlow?.collectAsState()
+                        SpectrumBarsCanvas(
+                            barsProvider = { barsState.value },
+                            peaksProvider = { peaksState?.value ?: peaks },
+                            skin = skin
+                        )
+                    } else {
+                        SpectrumBarsCanvas(
+                            barsProvider = { bars },
+                            peaksProvider = { peaks },
+                            skin = skin
+                        )
+                    }
                 }
                 VisualizerMode.WAVEFORM -> {
-                    WaveformCanvas(waveform = waveform, skin = skin)
+                    if (waveformFlow != null) {
+                        val waveState = waveformFlow.collectAsState()
+                        WaveformCanvas(
+                            waveformProvider = { waveState.value },
+                            skin = skin
+                        )
+                    } else {
+                        WaveformCanvas(
+                            waveformProvider = { waveform },
+                            skin = skin
+                        )
+                    }
                 }
                 VisualizerMode.ROCK_PULSE -> {
+                    val activeBars = if (barsFlow != null) barsFlow.collectAsState().value else bars
                     RockPulseCanvas(
-                        bars = bars,
+                        bars = activeBars,
                         skin = skin,
                         isPlaying = isPlaying,
                         albumArtUri = albumArtUri
@@ -179,7 +212,7 @@ private fun VisualizerModeSelectorRow(
                 selected = mode == VisualizerMode.WAVEFORM,
                 onClick = { onModeChange(VisualizerMode.WAVEFORM) },
                 label = { Text("Wave", fontSize = 10.sp) },
-                leadingIcon = { Icon(Icons.Default.ShowChart, contentDescription = null, modifier = Modifier.size(12.dp)) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ShowChart, contentDescription = null, modifier = Modifier.size(12.dp)) },
                 colors = FilterChipDefaults.filterChipColors(
                     selectedContainerColor = skin.textCyanColor.copy(alpha = 0.3f),
                     selectedLabelColor = skin.textCyanColor,
@@ -210,94 +243,100 @@ private fun VisualizerModeSelectorRow(
 
 @Composable
 private fun SpectrumBarsCanvas(
-    bars: FloatArray,
-    peaks: FloatArray? = null,
+    barsProvider: () -> FloatArray,
+    peaksProvider: () -> FloatArray?,
     skin: PlayerSkinTheme,
     modifier: Modifier = Modifier
 ) {
-    val barColors = androidx.compose.runtime.remember(skin.playButtonColor, skin.albumFrameColor, skin.visualizerColor) {
+    val barColors = remember(skin.playButtonColor, skin.albumFrameColor, skin.visualizerColor) {
         listOf(
             skin.playButtonColor,  // Hot red peak
-            skin.albumFrameColor, // Rock yellow
-            skin.visualizerColor  // Cyan base
+            skin.albumFrameColor,  // Rock yellow
+            skin.visualizerColor   // Cyan base
         )
     }
 
-    Canvas(modifier = modifier.fillMaxSize().padding(horizontal = 8.dp, vertical = 6.dp)) {
-        val count = bars.size.coerceAtLeast(1)
-        val spacing = 2.5.dp.toPx()
-        val totalSpacing = spacing * (count - 1)
-        val barWidth = ((size.width - totalSpacing) / count).coerceAtLeast(2f)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .drawWithCache {
+                val spacing = 2.5.dp.toPx()
+                val barBrush = Brush.verticalGradient(
+                    colors = barColors,
+                    startY = 0f,
+                    endY = size.height
+                )
+                val barCornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                val peakCornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                val peakHeight = 2.dp.toPx()
+                val peakOffset = 1.5.dp.toPx()
+                val gridYs = FloatArray(SPECTRUM_GRID_LINES.size) { i ->
+                    size.height * SPECTRUM_GRID_LINES[i]
+                }
 
-        // Precomputed Studio Decibel Reference Lines (0dB top, -6dB, -12dB, -18dB)
-        for (i in SPECTRUM_GRID_LINES.indices) {
-            val yPos = size.height * SPECTRUM_GRID_LINES[i]
-            drawLine(
-                color = Color(0x15FFFFFF),
-                start = Offset(0f, yPos),
-                end = Offset(size.width, yPos),
-                strokeWidth = 1f
-            )
-        }
+                onDrawBehind {
+                    val bars = barsProvider()
+                    val peaks = peaksProvider()
+                    val count = bars.size.coerceAtLeast(1)
+                    val totalSpacing = spacing * (count - 1)
+                    val barWidth = ((size.width - totalSpacing) / count).coerceAtLeast(2f)
 
-        // Single vertical gradient brush created once per draw pass instead of per bar
-        val barBrush = Brush.verticalGradient(
-            colors = barColors,
-            startY = 0f,
-            endY = size.height
-        )
+                    for (i in gridYs.indices) {
+                        val yPos = gridYs[i]
+                        drawLine(
+                            color = Color(0x15FFFFFF),
+                            start = Offset(0f, yPos),
+                            end = Offset(size.width, yPos),
+                            strokeWidth = 1f
+                        )
+                    }
 
-        // Pre-allocate geometry objects outside the bar loop to eliminate 2,800+ heap allocations per second
-        val barCornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-        val peakCornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
-        val peakHeight = 2.dp.toPx()
-        val peakOffset = 1.5.dp.toPx()
+                    for (i in bars.indices) {
+                        val magnitude = bars[i].coerceIn(0.04f, 1f)
+                        val barHeight = size.height * magnitude
+                        val x = i * (barWidth + spacing)
+                        val y = size.height - barHeight
 
-        for (i in bars.indices) {
-            val magnitude = bars[i].coerceIn(0.04f, 1f)
-            val barHeight = size.height * magnitude
-            val x = i * (barWidth + spacing)
-            val y = size.height - barHeight
+                        drawRoundRect(
+                            brush = barBrush,
+                            topLeft = Offset(x, y),
+                            size = Size(barWidth, barHeight),
+                            cornerRadius = barCornerRadius
+                        )
 
-            drawRoundRect(
-                brush = barBrush,
-                topLeft = Offset(x, y),
-                size = Size(barWidth, barHeight),
-                cornerRadius = barCornerRadius
-            )
+                        val peakMagnitude = (peaks?.getOrNull(i) ?: magnitude).coerceIn(magnitude, 1f)
+                        val peakY = (size.height - (size.height * peakMagnitude) - peakOffset).coerceAtLeast(0f)
 
-            // Precision Floating Peak-Hold Indicator Cap
-            val peakMagnitude = (peaks?.getOrNull(i) ?: magnitude).coerceIn(magnitude, 1f)
-            val peakY = (size.height - (size.height * peakMagnitude) - peakOffset).coerceAtLeast(0f)
-
-            // High-visibility illuminated peak cap
-            drawRoundRect(
-                color = Color.White,
-                topLeft = Offset(x, peakY),
-                size = Size(barWidth, peakHeight),
-                cornerRadius = peakCornerRadius
-            )
-        }
-    }
+                        drawRoundRect(
+                            color = Color.White,
+                            topLeft = Offset(x, peakY),
+                            size = Size(barWidth, peakHeight),
+                            cornerRadius = peakCornerRadius
+                        )
+                    }
+                }
+            }
+    )
 }
 
 @Composable
 private fun WaveformCanvas(
-    waveform: FloatArray,
+    waveformProvider: () -> FloatArray,
     skin: PlayerSkinTheme,
     modifier: Modifier = Modifier
 ) {
-    val path = androidx.compose.runtime.remember { Path() }
-    val fillPath = androidx.compose.runtime.remember { Path() }
+    val path = remember { Path() }
+    val fillPath = remember { Path() }
 
-    val fillColors = androidx.compose.runtime.remember(skin.visualizerColor) {
+    val fillColors = remember(skin.visualizerColor) {
         listOf(
             skin.visualizerColor.copy(alpha = 0.25f),
             Color.Transparent
         )
     }
 
-    val waveColors = androidx.compose.runtime.remember(skin.albumFrameColor, skin.visualizerColor, skin.playButtonColor) {
+    val waveColors = remember(skin.albumFrameColor, skin.visualizerColor, skin.playButtonColor) {
         listOf(
             skin.albumFrameColor,
             skin.visualizerColor,
@@ -305,56 +344,63 @@ private fun WaveformCanvas(
         )
     }
 
-    Canvas(modifier = modifier.fillMaxSize().padding(horizontal = 6.dp, vertical = 4.dp)) {
-        if (waveform.isEmpty()) return@Canvas
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .drawWithCache {
+                val fillBrush = Brush.verticalGradient(colors = fillColors)
+                val waveBrush = Brush.horizontalGradient(colors = waveColors)
+                val waveStroke = Stroke(width = 2.5.dp.toPx())
+                val zeroLineWidth = 1.dp.toPx()
 
-        val centerY = size.height / 2f
-        val stepX = size.width / (waveform.size - 1).coerceAtLeast(1)
+                onDrawBehind {
+                    val waveform = waveformProvider()
+                    if (waveform.isEmpty()) return@onDrawBehind
 
-        path.reset()
-        fillPath.reset()
-        fillPath.moveTo(0f, centerY)
+                    val centerY = size.height / 2f
+                    val stepX = size.width / (waveform.size - 1).coerceAtLeast(1)
 
-        for (i in waveform.indices) {
-            val x = i * stepX
-            val amp = waveform[i].coerceIn(-1f, 1f)
-            val y = centerY + amp * (size.height / 2.2f)
+                    path.reset()
+                    fillPath.reset()
+                    fillPath.moveTo(0f, centerY)
 
-            if (i == 0) {
-                path.moveTo(x, y)
-            } else {
-                path.lineTo(x, y)
+                    for (i in waveform.indices) {
+                        val x = i * stepX
+                        val amp = waveform[i].coerceIn(-1f, 1f)
+                        val y = centerY + amp * (size.height / 2.2f)
+
+                        if (i == 0) {
+                            path.moveTo(x, y)
+                        } else {
+                            path.lineTo(x, y)
+                        }
+                        fillPath.lineTo(x, y)
+                    }
+
+                    fillPath.lineTo(size.width, centerY)
+                    fillPath.close()
+
+                    drawPath(
+                        path = fillPath,
+                        brush = fillBrush
+                    )
+
+                    drawPath(
+                        path = path,
+                        brush = waveBrush,
+                        style = waveStroke
+                    )
+
+                    drawLine(
+                        color = Color(0x33FFFFFF),
+                        start = Offset(0f, centerY),
+                        end = Offset(size.width, centerY),
+                        strokeWidth = zeroLineWidth
+                    )
+                }
             }
-            fillPath.lineTo(x, y)
-        }
-
-        fillPath.lineTo(size.width, centerY)
-        fillPath.close()
-
-        // Subtle glow fill with memoized colors
-        drawPath(
-            path = fillPath,
-            brush = Brush.verticalGradient(colors = fillColors)
-        )
-
-        // Wave line with memoized colors and precomputed stroke
-        val waveStroke = Stroke(width = 2.5.dp.toPx())
-        val zeroLineWidth = 1.dp.toPx()
-
-        drawPath(
-            path = path,
-            brush = Brush.horizontalGradient(colors = waveColors),
-            style = waveStroke
-        )
-
-        // Center zero-line
-        drawLine(
-            color = Color(0x33FFFFFF),
-            start = Offset(0f, centerY),
-            end = Offset(size.width, centerY),
-            strokeWidth = zeroLineWidth
-        )
-    }
+    )
 }
 
 @Composable
@@ -380,23 +426,40 @@ private fun RockPulseCanvas(
         label = "pulse_anim"
     )
 
-    // Continuous vinyl spinning animation when music is actively playing
-    val infiniteTransition = rememberInfiniteTransition(label = "vinyl_art_spin")
-    val spinAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 8000, easing = LinearEasing),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Restart
-        ),
-        label = "spin_rotation"
-    )
-    val currentRotation = if (isPlaying) spinAngle else 0f
+    // Continuous vinyl spinning animation only when music is actively playing (0 GPU/frame ticks while paused)
+    val spinAnim = remember { Animatable(0f) }
+    LaunchedEffect(isPlaying) {
+        if (isPlaying) {
+            val start = spinAnim.value % 360f
+            spinAnim.snapTo(start)
+            spinAnim.animateTo(
+                targetValue = start + 360f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 8000, easing = LinearEasing),
+                    repeatMode = androidx.compose.animation.core.RepeatMode.Restart
+                )
+            )
+        } else {
+            spinAnim.stop()
+        }
+    }
+    val currentRotation = spinAnim.value % 360f
 
     val context = LocalContext.current
 
-    val fallbackCoreColors = androidx.compose.runtime.remember(skin.albumFrameColor, skin.playButtonColor) {
+    val fallbackCoreColors = remember(skin.albumFrameColor, skin.playButtonColor) {
         listOf(skin.albumFrameColor, skin.playButtonColor)
+    }
+
+    val pulseArtRequest = remember(albumArtUri) {
+        albumArtUri?.let {
+            ImageRequest.Builder(context)
+                .data(it)
+                .crossfade(true)
+                .diskCachePolicy(CachePolicy.ENABLED)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .build()
+        }
     }
 
     Box(
@@ -469,7 +532,7 @@ private fun RockPulseCanvas(
         }
 
         // Center Album Art Vinyl Badge for all picture extensions
-        if (albumArtUri != null) {
+        if (pulseArtRequest != null) {
             val pulsingSize = (44.dp + (animatedRadius * 14).dp).coerceIn(42.dp, 58.dp)
 
             Box(
@@ -483,12 +546,7 @@ private fun RockPulseCanvas(
                 contentAlignment = Alignment.Center
             ) {
                 AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(albumArtUri)
-                        .crossfade(true)
-                        .diskCachePolicy(CachePolicy.ENABLED)
-                        .memoryCachePolicy(CachePolicy.ENABLED)
-                        .build(),
+                    model = pulseArtRequest,
                     contentDescription = "Album Art Visualizer",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -508,3 +566,4 @@ private fun RockPulseCanvas(
         }
     }
 }
+

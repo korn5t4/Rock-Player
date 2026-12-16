@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.audio.BuiltInRockAudio
 import com.example.data.audio.EqualizerBandInfo
 import com.example.data.audio.RockAudioEngine
+import com.example.data.model.CustomEqualizerPreset
+import com.example.data.model.CustomThemeConfig
 import com.example.data.model.RepeatMode
 import com.example.data.model.Song
 import com.example.data.model.VisualizerMode
@@ -20,11 +22,13 @@ import com.example.data.usb.UsbStorageDevice
 import com.example.ui.theme.PlayerSkinTheme
 import com.example.ui.theme.PlayerSkins
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -99,7 +103,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _sourceFilter.value = filter
     }
 
-    // Filtered songs
+    // Filtered songs computed off the main thread
     val filteredSongs: StateFlow<List<Song>> = combine(_songs, _searchQuery, _sourceFilter) { list, query, filter ->
         val sourceFiltered = when (filter) {
             LibrarySourceFilter.ALL -> list
@@ -113,16 +117,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.album.contains(query, ignoreCase = true) ||
             (it.folderName?.contains(query, ignoreCase = true) == true)
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Visualizer Mode
     private val _visualizerMode = MutableStateFlow(VisualizerMode.SPECTRUM_BARS)
     val visualizerMode: StateFlow<VisualizerMode> = _visualizerMode.asStateFlow()
 
-    // Skin Theme
-    private val _currentSkin = MutableStateFlow(
-        PlayerSkins.allSkins.firstOrNull { it.id == prefs.selectedThemeId } ?: PlayerSkins.ClassicSfondo
-    )
+    // Skin Theme & Personal Color Themes
+    private val _customThemes = MutableStateFlow<List<CustomThemeConfig>>(prefs.getCustomThemes())
+    val customThemes: StateFlow<List<CustomThemeConfig>> = _customThemes.asStateFlow()
+
+    private val _currentSkin = MutableStateFlow(prefs.getActiveSkin())
     val currentSkin: StateFlow<PlayerSkinTheme> = _currentSkin.asStateFlow()
 
     // Settings
@@ -134,6 +141,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _wakeScreenOnTrackChange = MutableStateFlow(prefs.wakeScreenOnTrackChange)
     val wakeScreenOnTrackChange: StateFlow<Boolean> = _wakeScreenOnTrackChange.asStateFlow()
+
+    private val _showSongQualityAndType = MutableStateFlow(prefs.showSongQualityAndType)
+    val showSongQualityAndType: StateFlow<Boolean> = _showSongQualityAndType.asStateFlow()
+
+    // Personal / Custom Equalizer Presets
+    private val _customPresets = MutableStateFlow<List<CustomEqualizerPreset>>(prefs.getCustomPresets())
+    val customPresets: StateFlow<List<CustomEqualizerPreset>> = _customPresets.asStateFlow()
 
     init {
         // Load initial playback preferences
@@ -147,14 +161,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isScanning.value = true
             try {
-                // 1. Built-in rock demo songs
-                val demoSongs = BuiltInRockAudio.getOrGenerateDemoTracks(getApplication())
+                // 1 & 2. Run built-in demo generation and Room SQLite cache load concurrently
+                val demoDeferred = async(Dispatchers.IO) { BuiltInRockAudio.getOrGenerateDemoTracks(getApplication()) }
+                val cachedDeferred = async(Dispatchers.IO) { musicCache.getAllCachedSongs() }
+
+                val demoSongs = demoDeferred.await()
+                val cachedTracks = cachedDeferred.await()
                 val currentList = demoSongs.toMutableList()
 
-                // 2. INSTANT ROOM CACHE LOAD: Load all indexed tracks immediately (0ms delay!)
-                val cachedTracks = musicCache.getAllCachedSongs()
                 if (cachedTracks.isNotEmpty()) {
-                    val existingIds = currentList.map { it.id }.toSet()
+                    val existingIds = currentList.mapTo(HashSet(currentList.size)) { it.id }
                     val newTracks = cachedTracks.filter { it.id !in existingIds }
                     currentList.addAll(newTracks)
                     _statusMessage.value = "⚡ Instant Cache: Loaded ${newTracks.size} tracks from Room SQLite DB"
@@ -226,12 +242,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                // Restore saved EQ levels
+                // Restore saved EQ levels and preset name cleanly without overwriting preset to Custom
                 val savedBands = prefs.getBandLevels()
                 val preset = prefs.equalizerPreset
-                audioEngine.applyPreset(preset)
-                savedBands.forEachIndexed { index, level ->
-                    audioEngine.setBandLevel(index.toShort(), level)
+                if (preset.equals("Custom", ignoreCase = true) || savedBands != RockAudioEngine.PHOTO_ROCK_SETUP_DB) {
+                    audioEngine.applyCustomPresetLevels(savedBands, preset)
+                } else {
+                    audioEngine.applyPreset(preset)
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -409,6 +426,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _searchQuery.value = query
     }
 
+    fun onAudioPermissionGranted() {
+        audioEngine.retryVisualizerIfPermitted()
+    }
+
     fun playSong(song: Song) {
         audioEngine.playSong(song, autoStart = true)
         prefs.lastSongId = song.id
@@ -422,13 +443,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             val updated = _songs.value.map { if (it.id == song.id) enriched else it }
                             _songs.value = updated
                             audioEngine.updatePlaylist(updated)
-                            prefs.savedFolderUri?.let { uriStr ->
-                                TrackCache.saveCachedTracks(
-                                    getApplication(),
-                                    uriStr,
-                                    updated.filter { !it.isBuiltIn && !it.id.startsWith("mediastore_") }
-                                )
-                            }
                         }
                     } catch (e: Exception) {
                         // Keep fast values
@@ -481,6 +495,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.selectedThemeId = skin.id
     }
 
+    fun saveCustomTheme(config: CustomThemeConfig) {
+        val updated = prefs.saveCustomTheme(config)
+        _customThemes.value = updated
+        val savedItem = updated.firstOrNull { it.name.equals(config.name, ignoreCase = true) } ?: config
+        val skin = savedItem.toPlayerSkinTheme()
+        _currentSkin.value = skin
+        prefs.selectedThemeId = skin.id
+        _statusMessage.value = "🎨 Applied personal theme '${savedItem.name}'"
+    }
+
+    fun deleteCustomTheme(id: String) {
+        val target = _customThemes.value.firstOrNull { it.id == id }
+        val updated = prefs.deleteCustomTheme(id)
+        _customThemes.value = updated
+        if (_currentSkin.value.id == id) {
+            setSkinTheme(PlayerSkins.ClassicSfondo)
+        }
+        if (target != null) {
+            _statusMessage.value = "Deleted theme '${target.name}'"
+        }
+    }
+
     fun setAutoPlayOnStart(enabled: Boolean) {
         _autoPlayOnStart.value = enabled
         prefs.autoPlayOnStart = enabled
@@ -494,6 +530,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setWakeScreenOnTrackChange(enabled: Boolean) {
         _wakeScreenOnTrackChange.value = enabled
         prefs.wakeScreenOnTrackChange = enabled
+    }
+
+    fun setShowSongQualityAndType(enabled: Boolean) {
+        _showSongQualityAndType.value = enabled
+        prefs.showSongQualityAndType = enabled
     }
 
     fun launchLockScreenPlayerPreview() {
@@ -512,6 +553,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val levels = audioEngine.equalizerBands.value.map { it.levelDb }
         prefs.saveBandLevels(levels)
         prefs.equalizerPreset = presetName
+    }
+
+    fun savePersonalPreset(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        val currentLevels = audioEngine.equalizerBands.value.map { it.levelDb }
+        val newPreset = CustomEqualizerPreset(
+            name = trimmed,
+            levels = currentLevels
+        )
+        val updatedList = prefs.saveCustomPreset(newPreset)
+        _customPresets.value = updatedList
+        prefs.saveBandLevels(currentLevels)
+        prefs.equalizerPreset = trimmed
+        audioEngine.applyCustomPresetLevels(currentLevels, trimmed)
+        _statusMessage.value = "💾 Saved personal preset '$trimmed'"
+    }
+
+    fun deletePersonalPreset(id: String) {
+        val presetToDelete = _customPresets.value.find { it.id == id }
+        val updatedList = prefs.deleteCustomPreset(id)
+        _customPresets.value = updatedList
+        if (presetToDelete != null) {
+            _statusMessage.value = "Deleted preset '${presetToDelete.name}'"
+            if (audioEngine.currentPreset.value.equals(presetToDelete.name, ignoreCase = true)) {
+                applyEqualizerPreset("Classic Rock")
+            }
+        }
+    }
+
+    fun applyPersonalPreset(preset: CustomEqualizerPreset) {
+        audioEngine.applyCustomPresetLevels(preset.levels, preset.name)
+        prefs.saveBandLevels(preset.levels)
+        prefs.equalizerPreset = preset.name
     }
 
     fun refreshUsbDevices() {

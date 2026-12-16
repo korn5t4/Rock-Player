@@ -71,6 +71,7 @@ import com.example.ui.theme.PlayerSkinTheme
 fun PersistentMiniPlayerOverlay(
     audioEngine: com.example.data.audio.RockAudioEngine,
     skin: PlayerSkinTheme,
+    showSongQualityAndType: Boolean = false,
     onBarClick: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -92,6 +93,7 @@ fun PersistentMiniPlayerOverlay(
         durationMs = durationMs,
         visualizerBars = visualizerBars,
         skin = skin,
+        showSongQualityAndType = showSongQualityAndType,
         onBarClick = onBarClick,
         onPlayPause = onPlayPause,
         onNext = onNext,
@@ -108,6 +110,7 @@ fun PersistentMiniPlayerOverlay(
     durationMs: Long,
     visualizerBars: FloatArray,
     skin: PlayerSkinTheme,
+    showSongQualityAndType: Boolean = false,
     onBarClick: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -264,19 +267,21 @@ fun PersistentMiniPlayerOverlay(
                             modifier = Modifier.weight(1f, fill = false)
                         )
 
-                        Text(
-                            text = " • ",
-                            color = Color.Gray,
-                            fontSize = 11.sp
-                        )
+                        if (showSongQualityAndType) {
+                            Text(
+                                text = " • ",
+                                color = Color.Gray,
+                                fontSize = 11.sp
+                            )
 
-                        Text(
-                            text = song.format,
-                            color = if (song.isHiRes) Color(0xFFFFD700) else Color.LightGray,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
+                            Text(
+                                text = song.format,
+                                color = if (song.isHiRes) Color(0xFFFFD700) else Color.LightGray,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(2.dp))

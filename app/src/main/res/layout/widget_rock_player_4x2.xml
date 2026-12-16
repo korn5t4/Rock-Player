@@ -206,6 +206,7 @@
             android:id="@+id/widget_4x2_btn_shuffle"
             android:layout_width="0dp"
             android:layout_height="38dp"
+            android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:background="@drawable/widget_4x2_btn_sec_bg"
             android:contentDescription="Shuffle Playback"
@@ -213,15 +214,12 @@
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_shuffle" />
 
-        <Space
-            android:layout_width="8dp"
-            android:layout_height="1dp" />
-
         <!-- Previous Track -->
         <ImageButton
             android:id="@+id/widget_4x2_btn_prev"
             android:layout_width="0dp"
             android:layout_height="38dp"
+            android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:background="@drawable/widget_4x2_btn_sec_bg"
             android:contentDescription="Previous Track"
@@ -229,15 +227,12 @@
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_prev" />
 
-        <Space
-            android:layout_width="8dp"
-            android:layout_height="1dp" />
-
         <!-- Play / Pause Primary Button -->
         <ImageButton
             android:id="@+id/widget_4x2_btn_play_pause"
             android:layout_width="0dp"
             android:layout_height="44dp"
+            android:layout_marginEnd="8dp"
             android:layout_weight="1.3"
             android:background="@drawable/widget_4x2_btn_play_bg"
             android:contentDescription="Play or Pause"
@@ -245,25 +240,18 @@
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_play" />
 
-        <Space
-            android:layout_width="8dp"
-            android:layout_height="1dp" />
-
         <!-- Next Track -->
         <ImageButton
             android:id="@+id/widget_4x2_btn_next"
             android:layout_width="0dp"
             android:layout_height="38dp"
+            android:layout_marginEnd="8dp"
             android:layout_weight="1"
             android:background="@drawable/widget_4x2_btn_sec_bg"
             android:contentDescription="Next Track"
             android:padding="8dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_next" />
-
-        <Space
-            android:layout_width="8dp"
-            android:layout_height="1dp" />
 
         <!-- Repeat Mode Toggle -->
         <ImageButton

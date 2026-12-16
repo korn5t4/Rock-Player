@@ -82,6 +82,8 @@ import com.example.data.model.Song
 import com.example.data.model.VisualizerMode
 import com.example.data.repository.AlbumArtResolver
 import com.example.ui.theme.PlayerSkinTheme
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun SkinPlayerView(
@@ -107,6 +109,10 @@ fun SkinPlayerView(
     onVisualizerModeChange: (VisualizerMode) -> Unit,
     visualizerPeaks: FloatArray? = null,
     onCloseApp: () -> Unit = {},
+    positionFlow: StateFlow<Long>? = null,
+    barsFlow: StateFlow<FloatArray>? = null,
+    peaksFlow: StateFlow<FloatArray>? = null,
+    waveformFlow: StateFlow<FloatArray>? = null,
     modifier: Modifier = Modifier
 ) {
     val configuration = LocalConfiguration.current
@@ -157,7 +163,11 @@ fun SkinPlayerView(
                 onOpenSettings = onOpenSettings,
                 onVisualizerModeChange = onVisualizerModeChange,
                 visualizerPeaks = visualizerPeaks,
-                onCloseApp = onCloseApp
+                onCloseApp = onCloseApp,
+                positionFlow = positionFlow,
+                barsFlow = barsFlow,
+                peaksFlow = peaksFlow,
+                waveformFlow = waveformFlow
             )
         } else {
             // Portrait layout
@@ -184,7 +194,11 @@ fun SkinPlayerView(
                 onOpenLibrary = onOpenLibrary,
                 onOpenSettings = onOpenSettings,
                 onVisualizerModeChange = onVisualizerModeChange,
-                onCloseApp = onCloseApp
+                onCloseApp = onCloseApp,
+                positionFlow = positionFlow,
+                barsFlow = barsFlow,
+                peaksFlow = peaksFlow,
+                waveformFlow = waveformFlow
             )
         }
     }
@@ -214,7 +228,11 @@ private fun LandscapePlayerLayout(
     onOpenSettings: () -> Unit,
     onVisualizerModeChange: (VisualizerMode) -> Unit,
     visualizerPeaks: FloatArray? = null,
-    onCloseApp: () -> Unit = {}
+    onCloseApp: () -> Unit = {},
+    positionFlow: StateFlow<Long>? = null,
+    barsFlow: StateFlow<FloatArray>? = null,
+    peaksFlow: StateFlow<FloatArray>? = null,
+    waveformFlow: StateFlow<FloatArray>? = null
 ) {
     Box(
         modifier = Modifier
@@ -278,7 +296,8 @@ private fun LandscapePlayerLayout(
                     durationMs = durationMs,
                     fallbackDurationMs = currentSong?.durationMs ?: 0L,
                     skin = skin,
-                    onSeek = onSeek
+                    onSeek = onSeek,
+                    positionFlow = positionFlow
                 )
 
                 // Playback Controls with Red Triangle Play Button
@@ -304,7 +323,10 @@ private fun LandscapePlayerLayout(
                     isPlaying = isPlaying,
                     onModeChange = onVisualizerModeChange,
                     albumArtUri = albumArtUri,
-                    peaks = visualizerPeaks
+                    peaks = visualizerPeaks,
+                    barsFlow = barsFlow,
+                    peaksFlow = peaksFlow,
+                    waveformFlow = waveformFlow
                 )
             }
         }
@@ -335,7 +357,11 @@ private fun PortraitPlayerLayout(
     onOpenSettings: () -> Unit,
     onVisualizerModeChange: (VisualizerMode) -> Unit,
     visualizerPeaks: FloatArray? = null,
-    onCloseApp: () -> Unit = {}
+    onCloseApp: () -> Unit = {},
+    positionFlow: StateFlow<Long>? = null,
+    barsFlow: StateFlow<FloatArray>? = null,
+    peaksFlow: StateFlow<FloatArray>? = null,
+    waveformFlow: StateFlow<FloatArray>? = null
 ) {
     val scrollState = rememberScrollState()
 
@@ -398,7 +424,8 @@ private fun PortraitPlayerLayout(
                     durationMs = durationMs,
                     fallbackDurationMs = currentSong?.durationMs ?: 0L,
                     skin = skin,
-                    onSeek = onSeek
+                    onSeek = onSeek,
+                    positionFlow = positionFlow
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -431,6 +458,9 @@ private fun PortraitPlayerLayout(
             onModeChange = onVisualizerModeChange,
             albumArtUri = albumArtUri,
             peaks = visualizerPeaks,
+            barsFlow = barsFlow,
+            peaksFlow = peaksFlow,
+            waveformFlow = waveformFlow,
             modifier = Modifier.widthIn(max = 560.dp)
         )
     }
@@ -444,20 +474,7 @@ private fun AlbumArtSquare(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var resolvedArtUri by remember(currentSong?.id, currentSong?.albumArtUriString, albumArtUri) {
-        mutableStateOf(albumArtUri ?: currentSong?.albumArtUri)
-    }
-
-    LaunchedEffect(currentSong?.id, currentSong?.uriString, albumArtUri) {
-        if (albumArtUri != null) {
-            resolvedArtUri = albumArtUri
-        } else if (currentSong != null) {
-            val resolved = AlbumArtResolver.resolveAlbumArt(context, currentSong)
-            if (resolved != null) {
-                resolvedArtUri = resolved
-            }
-        }
-    }
+    val resolvedArtUri = albumArtUri ?: currentSong?.albumArtUri
 
     // Iconic yellow square matching sfondo.jpg design
     Box(
@@ -592,8 +609,14 @@ private fun PlaybackSeekbarSection(
     fallbackDurationMs: Long,
     skin: PlayerSkinTheme,
     onSeek: (Long) -> Unit,
+    positionFlow: StateFlow<Long>? = null,
     modifier: Modifier = Modifier
 ) {
+    val activePositionMs = if (positionFlow != null) {
+        positionFlow.collectAsState().value
+    } else {
+        currentPositionMs
+    }
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableStateOf(0f) }
 
@@ -601,13 +624,13 @@ private fun PlaybackSeekbarSection(
     val progress = if (isDragging) {
         dragProgress
     } else if (effectiveDuration > 0) {
-        (currentPositionMs.toFloat() / effectiveDuration.toFloat()).coerceIn(0f, 1f)
+        (activePositionMs.toFloat() / effectiveDuration.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
     val displayedPositionMs = if (isDragging && effectiveDuration > 0) {
         (dragProgress * effectiveDuration).toLong()
     } else {
-        currentPositionMs
+        activePositionMs
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
@@ -710,20 +733,21 @@ private fun PlaybackControlsSection(
 
         val btnSize = if (isCompact) 62.dp else 72.dp
         val iconSize = if (isCompact) 38.dp else 44.dp
+        val playButtonBrush = remember(skin.playButtonColor) {
+            Brush.radialGradient(
+                colors = listOf(
+                    skin.playButtonColor,
+                    Color(0xFFB30000)
+                )
+            )
+        }
 
         Box(
             modifier = Modifier
                 .scale(playButtonScale)
                 .size(btnSize)
                 .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            skin.playButtonColor,
-                            Color(0xFFB30000)
-                        )
-                    )
-                )
+                .background(playButtonBrush)
                 .border(2.dp, Color(0x66FFFFFF), CircleShape)
                 .shadow(12.dp, CircleShape)
                 .clickable { onPlayPause() }

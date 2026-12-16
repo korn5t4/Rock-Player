@@ -19,6 +19,7 @@ import kotlin.math.abs
  * This eliminates repeated ContentResolver IPC transactions and Storage Access Framework
  * binder calls during list scrolling, saving considerable battery and keeping the UI thread fluid.
  */
+@OptIn(coil.annotation.ExperimentalCoilApi::class)
 class AlbumArtDiskCacheInterceptor(
     private val context: Context,
     private val diskCache: DiskCache

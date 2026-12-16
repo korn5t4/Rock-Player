@@ -99,6 +99,7 @@ fun LibraryView(
     connectedUsbDevices: List<UsbStorageDevice> = emptyList(),
     usbStatusMessage: String? = null,
     sourceFilter: LibrarySourceFilter = LibrarySourceFilter.ALL,
+    showSongQualityAndType: Boolean = false,
     onSourceFilterChange: (LibrarySourceFilter) -> Unit = {},
     onRefreshUsbDevices: () -> Unit = {},
     onExploreUsbDirectory: suspend (UsbStorageDevice, String?, Uri?) -> List<UsbFileItem> = { _, _, _ -> emptyList() },
@@ -130,6 +131,7 @@ fun LibraryView(
         UsbExplorerDialog(
             device = dev,
             skin = skin,
+            showSongQualityAndType = showSongQualityAndType,
             onDismiss = { activeUsbDeviceForExplorer = null },
             onExploreDirectory = onExploreUsbDirectory,
             onPlayFileDirect = onPlayUsbFileDirect,
@@ -168,6 +170,7 @@ fun LibraryView(
                     connectedUsbDevices = connectedUsbDevices,
                     usbStatusMessage = usbStatusMessage,
                     sourceFilter = sourceFilter,
+                    showSongQualityAndType = showSongQualityAndType,
                     onSourceFilterChange = onSourceFilterChange,
                     onRefreshUsbDevices = onRefreshUsbDevices,
                     onOpenUsbExplorer = { activeUsbDeviceForExplorer = it },
@@ -203,6 +206,7 @@ fun LibraryView(
                         currentSong = currentSong,
                         isPlaying = isPlaying,
                         skin = skin,
+                        showSongQualityAndType = showSongQualityAndType,
                         onSongClick = onSongClick
                     )
                 }
@@ -222,6 +226,7 @@ fun LibraryView(
                 connectedUsbDevices = connectedUsbDevices,
                 usbStatusMessage = usbStatusMessage,
                 sourceFilter = sourceFilter,
+                showSongQualityAndType = showSongQualityAndType,
                 onSourceFilterChange = onSourceFilterChange,
                 onRefreshUsbDevices = onRefreshUsbDevices,
                 onOpenUsbExplorer = { activeUsbDeviceForExplorer = it },
@@ -259,6 +264,7 @@ private fun LibraryContent(
     connectedUsbDevices: List<UsbStorageDevice>,
     usbStatusMessage: String?,
     sourceFilter: LibrarySourceFilter,
+    showSongQualityAndType: Boolean = false,
     onSourceFilterChange: (LibrarySourceFilter) -> Unit,
     onRefreshUsbDevices: () -> Unit,
     onOpenUsbExplorer: (UsbStorageDevice) -> Unit,
@@ -292,7 +298,7 @@ private fun LibraryContent(
                     letterSpacing = 1.5.sp
                 )
                 Text(
-                    text = "${songs.size} tracks available (Hi-Res & MP3)",
+                    text = if (showSongQualityAndType) "${songs.size} tracks available (Hi-Res & MP3)" else "${songs.size} tracks available",
                     color = skin.textSecondaryColor,
                     fontSize = 12.sp
                 )
@@ -471,7 +477,7 @@ private fun LibraryContent(
             OutlinedButton(
                 onClick = onScanDevice,
                 shape = RoundedCornerShape(10.dp),
-                border = ButtonDefaults.outlinedButtonBorder.copy(
+                border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
                     brush = androidx.compose.ui.graphics.SolidColor(skin.textCyanColor.copy(alpha = 0.6f))
                 ),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = skin.textCyanColor),
@@ -687,6 +693,7 @@ private fun LibraryContent(
                         isCurrent = isCurrent,
                         isPlaying = isPlaying,
                         skin = skin,
+                        showSongQualityAndType = showSongQualityAndType,
                         onClick = { onSongClick(song) }
                     )
                 }
@@ -701,6 +708,7 @@ private fun SongListItem(
     isCurrent: Boolean,
     isPlaying: Boolean,
     skin: PlayerSkinTheme,
+    showSongQualityAndType: Boolean = false,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -826,27 +834,29 @@ private fun SongListItem(
                     Spacer(modifier = Modifier.width(4.dp))
                 }
 
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            if (song.isHiRes) skin.playButtonColor.copy(alpha = 0.2f)
-                            else Color(0x22FFFFFF)
+                if (showSongQualityAndType) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(
+                                if (song.isHiRes) skin.playButtonColor.copy(alpha = 0.2f)
+                                else Color(0x22FFFFFF)
+                            )
+                            .border(
+                                0.8.dp,
+                                if (song.isHiRes) skin.playButtonColor else Color(0x33FFFFFF),
+                                RoundedCornerShape(4.dp)
+                            )
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = if (song.isHiRes) "HI-RES" else song.format,
+                            color = if (song.isHiRes) skin.playButtonColor else Color.LightGray,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
                         )
-                        .border(
-                            0.8.dp,
-                            if (song.isHiRes) skin.playButtonColor else Color(0x33FFFFFF),
-                            RoundedCornerShape(4.dp)
-                        )
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = if (song.isHiRes) "HI-RES" else song.format,
-                        color = if (song.isHiRes) skin.playButtonColor else Color.LightGray,
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
-                    )
+                    }
                 }
             }
 
@@ -867,6 +877,7 @@ private fun LibraryDetailPane(
     currentSong: Song?,
     isPlaying: Boolean,
     skin: PlayerSkinTheme,
+    showSongQualityAndType: Boolean = false,
     onSongClick: (Song) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -933,6 +944,14 @@ private fun LibraryDetailPane(
                         .padding(5.dp),
                     contentAlignment = Alignment.Center
                 ) {
+                    val detailArtRequest = remember(currentSong.id, currentSong.albumArtUriString) {
+                        ImageRequest.Builder(context)
+                            .data(currentSong)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
+                            .crossfade(150)
+                            .build()
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -941,10 +960,7 @@ private fun LibraryDetailPane(
                         contentAlignment = Alignment.Center
                     ) {
                         AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(currentSong)
-                                .crossfade(150)
-                                .build(),
+                            model = detailArtRequest,
                             contentDescription = currentSong.title,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
@@ -1009,20 +1025,22 @@ private fun LibraryDetailPane(
                         )
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF101014))
-                            .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(6.dp))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = currentSong.format,
-                            color = skin.albumFrameColor,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
+                    if (showSongQualityAndType) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF101014))
+                                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = currentSong.format,
+                                color = skin.albumFrameColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
                 }
 
@@ -1249,7 +1267,7 @@ private fun UsbStorageSection(
                                     onClick = { onExplore(device) },
                                     shape = RoundedCornerShape(6.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                                    border = ButtonDefaults.outlinedButtonBorder.copy(
+                                    border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
                                         brush = androidx.compose.ui.graphics.SolidColor(skin.albumFrameColor.copy(alpha = 0.7f))
                                     ),
                                     modifier = Modifier
@@ -1290,7 +1308,7 @@ private fun UsbStorageSection(
                         onClick = onRefresh,
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = skin.textCyanColor),
-                        border = ButtonDefaults.outlinedButtonBorder.copy(
+                        border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
                             brush = androidx.compose.ui.graphics.SolidColor(skin.textCyanColor.copy(alpha = 0.5f))
                         ),
                         modifier = Modifier
@@ -1306,7 +1324,7 @@ private fun UsbStorageSection(
                         onClick = onSelectSafUsb,
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = skin.albumFrameColor),
-                        border = ButtonDefaults.outlinedButtonBorder.copy(
+                        border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
                             brush = androidx.compose.ui.graphics.SolidColor(skin.albumFrameColor.copy(alpha = 0.5f))
                         ),
                         modifier = Modifier

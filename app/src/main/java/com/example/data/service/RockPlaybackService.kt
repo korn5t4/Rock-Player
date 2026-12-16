@@ -13,6 +13,7 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -31,6 +32,7 @@ import com.example.ui.lockscreen.LockScreenPlayerActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -45,7 +47,9 @@ import kotlinx.coroutines.withContext
  */
 class RockPlaybackService : Service() {
 
-    private val serviceScope = CoroutineScope(Dispatchers.Main + Job())
+    private val serviceJob = SupervisorJob()
+    private val serviceScope = CoroutineScope(Dispatchers.Main + serviceJob)
+    private var syncJob: Job? = null
     private var mediaSession: MediaSession? = null
     private var notificationManager: NotificationManager? = null
     private var screenReceiver: BroadcastReceiver? = null
@@ -68,10 +72,27 @@ class RockPlaybackService : Service() {
                 val intent = Intent(context, RockPlaybackService::class.java).apply {
                     action = ACTION_UPDATE
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    ContextCompat.startForegroundService(context, intent)
+                val engine = RockAudioEngine.getInstance(context)
+                val isPlaying = engine.isPlaying.value
+                if (isPlaying) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        ContextCompat.startForegroundService(context, intent)
+                    } else {
+                        context.startService(intent)
+                    }
                 } else {
-                    context.startService(intent)
+                    // When music is paused/idle, prefer starting a regular service or updating notification
+                    try {
+                        context.startService(intent)
+                    } catch (e: Exception) {
+                        // Background start restrictions on Android 8+ when app is in background;
+                        // fallback to startForegroundService which our service now handles synchronously!
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            try {
+                                ContextCompat.startForegroundService(context, intent)
+                            } catch (e2: Exception) {}
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 // Ignore background start exceptions if app process is shutting down
@@ -115,13 +136,45 @@ class RockPlaybackService : Service() {
                 if (engine.isPlaying.value) {
                     engine.togglePlayPause()
                 }
-                stopForeground(true)
+                stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_OPEN_LOCKSCREEN -> {
                 LockScreenPlayerActivity.launch(applicationContext)
             }
+        }
+
+        // CRITICAL FIX FOR ForegroundServiceDidNotStartInTimeException:
+        // Android requires that any service launched via startForegroundService()
+        // MUST call Service.startForeground() synchronously within onStartCommand.
+        // We construct an immediate notification and promote the service synchronously,
+        // fulfilling Android's foreground service contract immediately.
+        val song = engine.currentSong.value
+        val isPlaying = engine.isPlaying.value
+        val immediateNotification = buildLockScreenNotification(
+            song = song,
+            isPlaying = isPlaying,
+            artBitmap = cachedNotificationBitmap?.second
+        )
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    immediateNotification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, immediateNotification)
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("RockPlaybackService", "Error calling startForeground synchronously", e)
+        }
+
+        // If not playing, detach from foreground state while keeping the notification visible for user control
+        if (!isPlaying) {
+            stopForeground(STOP_FOREGROUND_DETACH)
         }
 
         syncNotificationAndSession()
@@ -169,7 +222,7 @@ class RockPlaybackService : Service() {
                 override fun onStop() {
                     val engine = RockAudioEngine.getInstance(applicationContext)
                     if (engine.isPlaying.value) engine.togglePlayPause()
-                    stopForeground(true)
+                    stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 }
             })
@@ -241,19 +294,14 @@ class RockPlaybackService : Service() {
     }
 
     private fun syncNotificationAndSession() {
-        serviceScope.launch {
+        syncJob?.cancel()
+        syncJob = serviceScope.launch {
             val engine = RockAudioEngine.getInstance(applicationContext)
             val song = engine.currentSong.value
             val isPlaying = engine.isPlaying.value
             val currentPos = engine.currentPositionMs.value
             val duration = engine.durationMs.value
 
-            if (song == null) {
-                if (!isPlaying) {
-                    stopForeground(false)
-                }
-                return@launch
-            }
 
             // 1. Update MediaSession PlaybackState
             val state = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
@@ -272,14 +320,14 @@ class RockPlaybackService : Service() {
 
             // 2. Load artwork for lock screen system display
             val artBitmap = withContext(Dispatchers.IO) {
-                loadAlbumArtBitmap(song)
+                if (song != null) loadAlbumArtBitmap(song) else null
             }
 
             // 3. Update MediaMetadata
             val metadataBuilder = MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, song.title)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, song.artist)
-                .putString(MediaMetadata.METADATA_KEY_ALBUM, song.album)
+                .putString(MediaMetadata.METADATA_KEY_TITLE, song?.title ?: "Rock Player")
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, song?.artist ?: "Rock & Roll")
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, song?.album ?: "Rock Tracks")
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, duration)
 
             if (artBitmap != null) {
@@ -304,7 +352,7 @@ class RockPlaybackService : Service() {
                         startForeground(NOTIFICATION_ID, notification)
                     }
                 } else {
-                    stopForeground(false)
+                    stopForeground(STOP_FOREGROUND_DETACH)
                     notificationManager?.notify(NOTIFICATION_ID, notification)
                 }
             } catch (e: Exception) {
@@ -332,6 +380,7 @@ class RockPlaybackService : Service() {
                 val bmp = BitmapFactory.decodeFile(cached.absolutePath, opts)
                 if (bmp != null) {
                     val scaled = Bitmap.createScaledBitmap(bmp, 256, 256, true)
+                    if (scaled !== bmp && !bmp.isRecycled) bmp.recycle()
                     cachedNotificationBitmap = Pair(song.id, scaled)
                     return scaled
                 }
@@ -351,7 +400,11 @@ class RockPlaybackService : Service() {
                     inPreferredConfig = Bitmap.Config.RGB_565
                 }
                 val raw = BitmapFactory.decodeStream(stream, null, opts)
-                if (raw != null) Bitmap.createScaledBitmap(raw, 256, 256, true) else null
+                if (raw != null) {
+                    val scaled = Bitmap.createScaledBitmap(raw, 256, 256, true)
+                    if (scaled !== raw && !raw.isRecycled) raw.recycle()
+                    scaled
+                } else null
             }
         } catch (e: Exception) {
             null
@@ -361,7 +414,7 @@ class RockPlaybackService : Service() {
     }
 
     private fun buildLockScreenNotification(
-        song: Song,
+        song: Song?,
         isPlaying: Boolean,
         artBitmap: Bitmap?
     ): Notification {
@@ -409,9 +462,12 @@ class RockPlaybackService : Service() {
             Notification.Builder(this)
         }
 
+        val title = song?.title ?: "Rock Player"
+        val text = if (song != null) "${song.artist} • ${song.album}" else "Rock & Roll Never Dies"
+
         builder
-            .setContentTitle(song.title)
-            .setContentText("${song.artist} • ${song.album}")
+            .setContentTitle(title)
+            .setContentText(text)
             .setSubText("Rock Player")
             .setSmallIcon(R.drawable.ic_rock_hand)
             .setContentIntent(contentPending)
@@ -420,21 +476,21 @@ class RockPlaybackService : Service() {
             .setOngoing(isPlaying)
             .addAction(
                 Notification.Action.Builder(
-                    android.R.drawable.ic_media_previous,
+                    Icon.createWithResource(this, android.R.drawable.ic_media_previous),
                     "Previous",
                     prevPending
                 ).build()
             )
             .addAction(
                 Notification.Action.Builder(
-                    playPauseIcon,
+                    Icon.createWithResource(this, playPauseIcon),
                     playPauseTitle,
                     playPausePending
                 ).build()
             )
             .addAction(
                 Notification.Action.Builder(
-                    android.R.drawable.ic_media_next,
+                    Icon.createWithResource(this, android.R.drawable.ic_media_next),
                     "Next",
                     nextPending
                 ).build()
@@ -458,6 +514,8 @@ class RockPlaybackService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        syncJob?.cancel()
+        serviceJob.cancel()
         screenReceiver?.let {
             try {
                 unregisterReceiver(it)

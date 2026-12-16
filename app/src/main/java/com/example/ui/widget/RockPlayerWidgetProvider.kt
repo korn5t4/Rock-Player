@@ -142,14 +142,22 @@ class RockPlayerWidgetProvider : AppWidgetProvider() {
                     if (isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play
                 )
 
+                val prefs = com.example.data.preferences.PlayerPreferences(context)
+                val showQuality = prefs.showSongQualityAndType
+
                 // 6. Update Track Details
                 if (currentSong != null) {
                     views.setTextViewText(R.id.widget_track_title, currentSong.title)
                     views.setTextViewText(R.id.widget_track_artist, currentSong.artist)
-                    views.setTextViewText(
-                        R.id.widget_format_badge,
-                        if (currentSong.isHiRes) "HI-RES" else currentSong.format
-                    )
+                    if (showQuality) {
+                        views.setViewVisibility(R.id.widget_format_badge, android.view.View.VISIBLE)
+                        views.setTextViewText(
+                            R.id.widget_format_badge,
+                            if (currentSong.isHiRes) "HI-RES" else currentSong.format
+                        )
+                    } else {
+                        views.setViewVisibility(R.id.widget_format_badge, android.view.View.GONE)
+                    }
 
                     val progress = if (durationMs > 0) {
                         ((positionMs * 100) / durationMs).toInt().coerceIn(0, 100)
@@ -165,7 +173,12 @@ class RockPlayerWidgetProvider : AppWidgetProvider() {
                 } else {
                     views.setTextViewText(R.id.widget_track_title, "Rock Player")
                     views.setTextViewText(R.id.widget_track_artist, "Tap to start playback")
-                    views.setTextViewText(R.id.widget_format_badge, "HI-RES")
+                    if (showQuality) {
+                        views.setViewVisibility(R.id.widget_format_badge, android.view.View.VISIBLE)
+                        views.setTextViewText(R.id.widget_format_badge, "HI-RES")
+                    } else {
+                        views.setViewVisibility(R.id.widget_format_badge, android.view.View.GONE)
+                    }
                     views.setProgressBar(R.id.widget_progress_bar, 100, 0, false)
                     views.setImageViewResource(R.id.widget_album_art, R.drawable.cover_electric_thunder)
                 }

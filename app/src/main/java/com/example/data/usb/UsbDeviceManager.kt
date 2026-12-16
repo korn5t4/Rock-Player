@@ -15,6 +15,7 @@ import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
 import android.provider.DocumentsContract
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import com.example.data.model.Song
 import com.example.data.repository.AlbumArtResolver
 import com.example.data.repository.MusicScanner
@@ -41,25 +42,33 @@ class UsbDeviceManager(private val context: Context) {
     private val _usbStatusMessage = MutableStateFlow<String?>(null)
     val usbStatusMessage: StateFlow<String?> = _usbStatusMessage.asStateFlow()
 
-    private var receiverRegistered = false
+    private var usbHardwareReceiverRegistered = false
+    private var storageReceiverRegistered = false
 
-    private val usbReceiver = object : BroadcastReceiver() {
+    private val usbHardwareReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             intent ?: return
-            val action = intent.action ?: return
-            when (action) {
+            when (intent.action) {
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
-                    val device = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                    val device = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
                     val devName = device?.productName ?: "USB Device"
                     _usbStatusMessage.value = "⚡ USB Device Attached: $devName"
                     refreshDevices()
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
-                    val device = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+                    val device = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
                     val devName = device?.productName ?: "USB Device"
                     _usbStatusMessage.value = "USB Device Disconnected: $devName"
                     refreshDevices()
                 }
+            }
+        }
+    }
+
+    private val storageMediaReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            intent ?: return
+            when (intent.action) {
                 Intent.ACTION_MEDIA_MOUNTED -> {
                     val uri = intent.data
                     _usbStatusMessage.value = "⚡ External Storage Mounted: ${uri?.path ?: "USB Drive"}"
@@ -79,58 +88,73 @@ class UsbDeviceManager(private val context: Context) {
     }
 
     fun registerUsbReceiver() {
-        if (receiverRegistered) return
-        try {
-            val filter = IntentFilter().apply {
-                addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
-                addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-                addAction(Intent.ACTION_MEDIA_MOUNTED)
-                addAction(Intent.ACTION_MEDIA_UNMOUNTED)
-                addAction(Intent.ACTION_MEDIA_REMOVED)
-                addAction(Intent.ACTION_MEDIA_EJECT)
-                addDataScheme("file")
-            }
-            // For standard USB attach/detach actions without data scheme:
-            val usbFilter = IntentFilter().apply {
-                addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
-                addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
-            }
-            ContextCompat.registerReceiver(
-                context,
-                usbReceiver,
-                filter,
-                ContextCompat.RECEIVER_EXPORTED
-            )
-            ContextCompat.registerReceiver(
-                context,
-                usbReceiver,
-                usbFilter,
-                ContextCompat.RECEIVER_EXPORTED
-            )
-            receiverRegistered = true
-        } catch (e: Exception) {
-            // Receiver registration fallback
+        if (!usbHardwareReceiverRegistered) {
             try {
-                val simpleFilter = IntentFilter().apply {
+                val usbFilter = IntentFilter().apply {
                     addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
                     addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
                 }
-                context.registerReceiver(usbReceiver, simpleFilter)
-                receiverRegistered = true
-            } catch (e2: Exception) {
-                e2.printStackTrace()
+                ContextCompat.registerReceiver(
+                    context,
+                    usbHardwareReceiver,
+                    usbFilter,
+                    ContextCompat.RECEIVER_EXPORTED
+                )
+                usbHardwareReceiverRegistered = true
+            } catch (e: Exception) {
+                try {
+                    val usbFilter = IntentFilter().apply {
+                        addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+                        addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+                    }
+                    context.registerReceiver(usbHardwareReceiver, usbFilter)
+                    usbHardwareReceiverRegistered = true
+                } catch (e2: Exception) {
+                    e2.printStackTrace()
+                }
+            }
+        }
+
+        if (!storageReceiverRegistered) {
+            try {
+                val storageFilter = IntentFilter().apply {
+                    addAction(Intent.ACTION_MEDIA_MOUNTED)
+                    addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+                    addAction(Intent.ACTION_MEDIA_REMOVED)
+                    addAction(Intent.ACTION_MEDIA_EJECT)
+                    addDataScheme("file")
+                }
+                ContextCompat.registerReceiver(
+                    context,
+                    storageMediaReceiver,
+                    storageFilter,
+                    ContextCompat.RECEIVER_EXPORTED
+                )
+                storageReceiverRegistered = true
+            } catch (e: Exception) {
+                e.printStackTrace()
             }
         }
     }
 
     fun unregisterUsbReceiver() {
-        if (!receiverRegistered) return
-        try {
-            context.unregisterReceiver(usbReceiver)
-        } catch (e: Exception) {
-            e.printStackTrace()
-        } finally {
-            receiverRegistered = false
+        if (usbHardwareReceiverRegistered) {
+            try {
+                context.unregisterReceiver(usbHardwareReceiver)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                usbHardwareReceiverRegistered = false
+            }
+        }
+        if (storageReceiverRegistered) {
+            try {
+                context.unregisterReceiver(storageMediaReceiver)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            } finally {
+                storageReceiverRegistered = false
+            }
         }
     }
 
@@ -240,12 +264,14 @@ class UsbDeviceManager(private val context: Context) {
      * pre-targeted at a specific USB volume, if supported.
      */
     fun createUsbVolumeAccessIntent(volumeId: String?): Intent {
-        val volume = storageManager?.storageVolumes?.find { it.uuid != null && it.uuid.equals(volumeId, ignoreCase = true) }
-        if (volume != null) {
-            try {
-                return volume.createOpenDocumentTreeIntent()
-            } catch (e: Exception) {
-                e.printStackTrace()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val volume = storageManager?.storageVolumes?.find { it.uuid != null && it.uuid.equals(volumeId, ignoreCase = true) }
+            if (volume != null) {
+                try {
+                    return volume.createOpenDocumentTreeIntent()
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
             }
         }
         return Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {

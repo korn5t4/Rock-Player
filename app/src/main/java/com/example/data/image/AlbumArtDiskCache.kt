@@ -1,6 +1,7 @@
 package com.example.data.image
 
 import android.content.Context
+import coil.Coil
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import java.io.File
@@ -16,15 +17,21 @@ object AlbumArtDiskCache {
     const val DISK_CACHE_DIR_NAME = "coil_album_art_disk_cache"
     private const val MAX_DISK_CACHE_BYTES = 150L * 1024 * 1024 // 150 MB
 
+    @Volatile
+    private var sharedDiskCache: DiskCache? = null
+
     fun getDiskCacheDir(context: Context): File {
         return File(context.cacheDir, DISK_CACHE_DIR_NAME)
     }
 
     fun createDiskCache(context: Context): DiskCache {
-        return DiskCache.Builder()
-            .directory(getDiskCacheDir(context))
-            .maxSizeBytes(MAX_DISK_CACHE_BYTES)
-            .build()
+        return sharedDiskCache ?: synchronized(this) {
+            sharedDiskCache ?: DiskCache.Builder()
+                .directory(getDiskCacheDir(context.applicationContext))
+                .maxSizeBytes(MAX_DISK_CACHE_BYTES)
+                .build()
+                .also { sharedDiskCache = it }
+        }
     }
 
     fun createMemoryCache(context: Context): MemoryCache {
@@ -35,15 +42,26 @@ object AlbumArtDiskCache {
     }
 
     /**
-     * Checks if a cached artwork file exists on disk for the given song ID.
+     * Checks if a cached artwork file exists on disk for the given song ID using Coil's DiskCache snapshot lookup.
      */
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
     fun getCachedArtworkFile(context: Context, songId: String): File? {
         val cacheKey = "album_art_song_$songId"
-        // Coil uses hexadecimal or hash filenames inside its disk cache directory
+        try {
+            val diskCache = sharedDiskCache ?: Coil.imageLoader(context.applicationContext).diskCache
+            diskCache?.openSnapshot(cacheKey)?.use { snapshot ->
+                val file = snapshot.data.toFile()
+                if (file.exists() && file.length() > 0) {
+                    return file
+                }
+            }
+        } catch (_: Throwable) {
+            // Fall back to direct file check below if Coil is unavailable
+        }
+
         val dir = getDiskCacheDir(context)
         if (!dir.exists()) return null
-        
-        // Check for direct key match or matching files in disk cache directory
+
         val candidate = File(dir, "$cacheKey.0")
         if (candidate.exists() && candidate.length() > 0) {
             return candidate
@@ -58,20 +76,33 @@ object AlbumArtDiskCache {
     /**
      * Returns the total bytes occupied by the album art disk cache.
      */
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
     fun getCacheSizeBytes(context: Context): Long {
+        sharedDiskCache?.let { return it.size }
         val dir = getDiskCacheDir(context)
         if (!dir.exists()) return 0L
-        return dir.walkTopDown().filter { it.isFile }.map { it.length() }.sum()
+        return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
     }
 
     /**
-     * Clears the album art disk cache.
+     * Clears the album art disk cache cleanly.
      */
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
     fun clearCache(context: Context) {
+        val activeCache = sharedDiskCache
+        if (activeCache != null) {
+            try {
+                activeCache.clear()
+                return
+            } catch (_: Throwable) {
+                // Fall back to directory cleanup if active cache clear fails
+            }
+        }
         val dir = getDiskCacheDir(context)
         if (dir.exists()) {
             dir.deleteRecursively()
             dir.mkdirs()
         }
+        sharedDiskCache = null
     }
 }

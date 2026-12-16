@@ -30,24 +30,37 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BookmarkAdd
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ElevatedFilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import com.example.data.model.CustomEqualizerPreset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -56,10 +69,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -71,6 +82,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.audio.EqualizerBandInfo
 import com.example.data.model.VisualizerMode
 import com.example.ui.theme.PlayerSkinTheme
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
 
 private data class FaderTick(val fraction: Float, val isMajor: Boolean)
@@ -104,10 +116,63 @@ fun EqualizerView(
     onVisualizerModeChange: (VisualizerMode) -> Unit,
     albumArtUri: android.net.Uri? = null,
     visualizerPeaks: FloatArray? = null,
+    customPresets: List<CustomEqualizerPreset> = emptyList(),
+    onSavePersonalPreset: (String) -> Unit = {},
+    onDeletePersonalPreset: (String) -> Unit = {},
+    onApplyPersonalPreset: (CustomEqualizerPreset) -> Unit = {},
+    barsFlow: StateFlow<FloatArray>? = null,
+    peaksFlow: StateFlow<FloatArray>? = null,
+    waveformFlow: StateFlow<FloatArray>? = null,
     modifier: Modifier = Modifier
 ) {
-    val presets = listOf("Classic Rock", "Heavy Metal", "Hard Rock", "Bass Boost", "Electronic", "Acoustic", "Vocal Lead", "Flat")
+    val presets = remember {
+        listOf("Classic Rock", "Heavy Metal", "Hard Rock", "Bass Boost", "Electronic", "Acoustic", "Vocal Lead", "Flat")
+    }
     val verticalScroll = rememberScrollState()
+
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+    var presetNameToSave by remember { mutableStateOf("") }
+    var presetToDelete by remember { mutableStateOf<CustomEqualizerPreset?>(null) }
+
+    val factoryKeys = remember {
+        setOf("Classic Rock", "Rock", "Photo Setup", "Heavy Metal", "Hard Rock", "Bass Boost", "Electronic", "Electronic / Dance", "Acoustic", "Vocal Lead", "Flat", "Custom")
+    }
+
+    val onOpenSaveDialog: () -> Unit = {
+        presetNameToSave = if (currentPreset !in factoryKeys) {
+            currentPreset
+        } else {
+            "Rock ${customPresets.size + 1}"
+        }
+        showSavePresetDialog = true
+    }
+
+    if (showSavePresetDialog) {
+        SavePresetDialog(
+            initialName = presetNameToSave,
+            bands = bands,
+            existingPresets = customPresets,
+            skin = skin,
+            onDismiss = { showSavePresetDialog = false },
+            onConfirmSave = { name ->
+                showSavePresetDialog = false
+                onSavePersonalPreset(name)
+            }
+        )
+    }
+
+    presetToDelete?.let { preset ->
+        DeletePresetConfirmDialog(
+            preset = preset,
+            skin = skin,
+            onDismiss = { presetToDelete = null },
+            onConfirmDelete = {
+                val id = preset.id
+                presetToDelete = null
+                onDeletePersonalPreset(id)
+            }
+        )
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -132,7 +197,8 @@ fun EqualizerView(
                 ) {
                     EqualizerHeaderSection(
                         skin = skin,
-                        onPresetSelect = onPresetSelect
+                        onPresetSelect = onPresetSelect,
+                        onOpenSaveDialog = onOpenSaveDialog
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     BrushedAluminumEqualizerPanel(
@@ -164,14 +230,21 @@ fun EqualizerView(
                         isPlaying = isPlaying,
                         onModeChange = onVisualizerModeChange,
                         albumArtUri = albumArtUri,
-                        peaks = visualizerPeaks
+                        peaks = visualizerPeaks,
+                        barsFlow = barsFlow,
+                        peaksFlow = peaksFlow,
+                        waveformFlow = waveformFlow
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     EqualizerPresetsSection(
                         presets = presets,
                         currentPreset = currentPreset,
+                        customPresets = customPresets,
                         skin = skin,
-                        onPresetSelect = onPresetSelect
+                        onPresetSelect = onPresetSelect,
+                        onApplyPersonalPreset = onApplyPersonalPreset,
+                        onDeletePersonalPreset = { presetToDelete = it },
+                        onOpenSaveDialog = onOpenSaveDialog
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     EqualizerGuideSection(skin = skin)
@@ -188,7 +261,8 @@ fun EqualizerView(
             ) {
                 EqualizerHeaderSection(
                     skin = skin,
-                    onPresetSelect = onPresetSelect
+                    onPresetSelect = onPresetSelect,
+                    onOpenSaveDialog = onOpenSaveDialog
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 RealTimeVisualizerView(
@@ -199,14 +273,21 @@ fun EqualizerView(
                     isPlaying = isPlaying,
                     onModeChange = onVisualizerModeChange,
                     albumArtUri = albumArtUri,
-                    peaks = visualizerPeaks
+                    peaks = visualizerPeaks,
+                    barsFlow = barsFlow,
+                    peaksFlow = peaksFlow,
+                    waveformFlow = waveformFlow
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 EqualizerPresetsSection(
                     presets = presets,
                     currentPreset = currentPreset,
+                    customPresets = customPresets,
                     skin = skin,
-                    onPresetSelect = onPresetSelect
+                    onPresetSelect = onPresetSelect,
+                    onApplyPersonalPreset = onApplyPersonalPreset,
+                    onDeletePersonalPreset = { presetToDelete = it },
+                    onOpenSaveDialog = onOpenSaveDialog
                 )
                 Spacer(modifier = Modifier.height(18.dp))
                 BrushedAluminumEqualizerPanel(
@@ -223,7 +304,8 @@ fun EqualizerView(
 @Composable
 private fun EqualizerHeaderSection(
     skin: PlayerSkinTheme,
-    onPresetSelect: (String) -> Unit
+    onPresetSelect: (String) -> Unit,
+    onOpenSaveDialog: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -263,18 +345,37 @@ private fun EqualizerHeaderSection(
             }
         }
 
-        OutlinedButton(
-            onClick = { onPresetSelect("Flat") },
-            shape = RoundedCornerShape(8.dp),
-            border = ButtonDefaults.outlinedButtonBorder.copy(
-                brush = androidx.compose.ui.graphics.SolidColor(skin.albumFrameColor.copy(alpha = 0.5f))
-            ),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = skin.albumFrameColor),
-            modifier = Modifier.testTag("reset_eq_button")
-        ) {
-            Icon(Icons.Default.RestartAlt, contentDescription = "Flat EQ", modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("Flat", fontSize = 12.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(
+                onClick = onOpenSaveDialog,
+                shape = RoundedCornerShape(8.dp),
+                border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
+                    brush = androidx.compose.ui.graphics.SolidColor(Color(0xFF00E5FF))
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = Color(0xFF00E5FF),
+                    containerColor = Color(0xFF00E5FF).copy(alpha = 0.12f)
+                ),
+                modifier = Modifier.testTag("save_preset_button_header")
+            ) {
+                Icon(Icons.Default.BookmarkAdd, contentDescription = "Save Preset", modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Save", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+
+            OutlinedButton(
+                onClick = { onPresetSelect("Flat") },
+                shape = RoundedCornerShape(8.dp),
+                border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
+                    brush = androidx.compose.ui.graphics.SolidColor(skin.albumFrameColor.copy(alpha = 0.5f))
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = skin.albumFrameColor),
+                modifier = Modifier.testTag("reset_eq_button")
+            ) {
+                Icon(Icons.Default.RestartAlt, contentDescription = "Flat EQ", modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Flat", fontSize = 12.sp)
+            }
         }
     }
 }
@@ -283,8 +384,12 @@ private fun EqualizerHeaderSection(
 private fun EqualizerPresetsSection(
     presets: List<String>,
     currentPreset: String,
+    customPresets: List<CustomEqualizerPreset>,
     skin: PlayerSkinTheme,
-    onPresetSelect: (String) -> Unit
+    onPresetSelect: (String) -> Unit,
+    onApplyPersonalPreset: (CustomEqualizerPreset) -> Unit,
+    onDeletePersonalPreset: (CustomEqualizerPreset) -> Unit,
+    onOpenSaveDialog: () -> Unit
 ) {
     Column {
         Row(
@@ -292,39 +397,168 @@ private fun EqualizerPresetsSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "EQ PRESETS",
-                color = skin.textCyanColor,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = FontFamily.Monospace,
-                letterSpacing = 1.sp
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "EQ PRESETS",
+                    color = skin.textCyanColor,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 1.sp
+                )
+                if (customPresets.isNotEmpty()) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xFF00E5FF).copy(alpha = 0.2f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "${customPresets.size} personal",
+                            color = Color(0xFF00E5FF),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
 
-            // "Match Photo Setup" Quick Action
-            OutlinedButton(
-                onClick = { onPresetSelect("Classic Rock") },
-                shape = RoundedCornerShape(6.dp),
-                border = ButtonDefaults.outlinedButtonBorder.copy(
-                    brush = androidx.compose.ui.graphics.SolidColor(Color(0xFF00E5FF).copy(alpha = 0.6f))
-                ),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF00E5FF)),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                modifier = Modifier.testTag("photo_setup_button")
-            ) {
-                Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Photo Setup", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // "Save Preset" Action
+                OutlinedButton(
+                    onClick = onOpenSaveDialog,
+                    shape = RoundedCornerShape(6.dp),
+                    border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
+                        brush = androidx.compose.ui.graphics.SolidColor(Color(0xFF00E5FF).copy(alpha = 0.8f))
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFF00E5FF),
+                        containerColor = Color(0xFF00E5FF).copy(alpha = 0.12f)
+                    ),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.testTag("save_preset_button")
+                ) {
+                    Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Save Preset", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+
+                // "Match Photo Setup" Quick Action
+                OutlinedButton(
+                    onClick = { onPresetSelect("Classic Rock") },
+                    shape = RoundedCornerShape(6.dp),
+                    border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
+                        brush = androidx.compose.ui.graphics.SolidColor(skin.albumFrameColor.copy(alpha = 0.6f))
+                    ),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = skin.albumFrameColor),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.testTag("photo_setup_button")
+                ) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Photo Setup", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        // 1. Personal / Custom Presets Row (if any exist)
+        if (customPresets.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.Star,
+                    contentDescription = null,
+                    tint = Color(0xFFFFD54F),
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "PERSONAL PRESETS",
+                    color = Color(0xFFFFD54F),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 0.5.sp
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().testTag("personal_preset_row")
+            ) {
+                items(customPresets, key = { it.id }) { preset ->
+                    val isSelected = currentPreset.equals(preset.name, ignoreCase = true)
+                    ElevatedFilterChip(
+                        selected = isSelected,
+                        onClick = { onApplyPersonalPreset(preset) },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Default.Star,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = if (isSelected) Color(0xFF101014) else Color(0xFFFFD54F)
+                            )
+                        },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { onDeletePersonalPreset(preset) },
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .testTag("btn_delete_preset_${preset.name}")
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Delete preset",
+                                    tint = if (isSelected) Color(0xFF101014) else Color.LightGray,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = preset.name,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.sp
+                            )
+                        },
+                        colors = FilterChipDefaults.elevatedFilterChipColors(
+                            selectedContainerColor = Color(0xFF00E5FF),
+                            selectedLabelColor = Color.Black,
+                            containerColor = skin.surfaceColor,
+                            labelColor = Color.White
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = isSelected,
+                            borderColor = Color(0xFF00E5FF).copy(alpha = 0.5f),
+                            selectedBorderColor = Color(0xFF00E5FF)
+                        ),
+                        modifier = Modifier.testTag("personal_preset_chip_${preset.name}")
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // 2. Factory / Standard Presets Row
+        Text(
+            text = "FACTORY PRESETS",
+            color = skin.textSecondaryColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontFamily = FontFamily.Monospace,
+            letterSpacing = 0.5.sp
+        )
+        Spacer(modifier = Modifier.height(6.dp))
 
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth().testTag("eq_preset_row")
         ) {
-            items(presets) { preset ->
+            items(presets, key = { it }) { preset ->
                 val isSelected = currentPreset == preset || (currentPreset == "Rock" && preset == "Classic Rock") || (currentPreset == "Electronic / Dance" && preset == "Electronic")
                 ElevatedFilterChip(
                     selected = isSelected,
@@ -359,6 +593,218 @@ private fun EqualizerPresetsSection(
             }
         }
     }
+}
+
+@Composable
+private fun SavePresetDialog(
+    initialName: String,
+    bands: List<EqualizerBandInfo>,
+    existingPresets: List<CustomEqualizerPreset>,
+    skin: PlayerSkinTheme,
+    onDismiss: () -> Unit,
+    onConfirmSave: (String) -> Unit
+) {
+    var nameText by remember { mutableStateOf(initialName) }
+    val isOverwrite = remember(nameText, existingPresets) {
+        existingPresets.any { it.name.trim().equals(nameText.trim(), ignoreCase = true) }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF00E5FF).copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.BookmarkAdd,
+                        contentDescription = null,
+                        tint = Color(0xFF00E5FF),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Save Personal Preset",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        },
+        text = {
+            Column {
+                Text(
+                    text = "Save current 10-band slider settings as a reusable preset:",
+                    color = Color(0xFFCCCCCC),
+                    fontSize = 13.sp
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Mini preview of the 10 bands
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFF101014))
+                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                ) {
+                    items(bands.take(10)) { band ->
+                        val db = band.levelDb
+                        val dbColor = when {
+                            db > 0 -> Color(0xFF00E5FF)
+                            db < 0 -> Color(0xFFFF5252)
+                            else -> Color.Gray
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(Color(0xFF1E2026))
+                                .padding(horizontal = 5.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = band.displayLabel,
+                                color = Color.LightGray,
+                                fontSize = 9.sp,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = if (db > 0) "+$db" else "$db",
+                                color = dbColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                OutlinedTextField(
+                    value = nameText,
+                    onValueChange = { nameText = it },
+                    label = { Text("Preset Name", color = Color(0xFF00E5FF)) },
+                    placeholder = { Text("e.g. Car Audio, Live Stage, Heavy Punch") },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        focusedBorderColor = Color(0xFF00E5FF),
+                        unfocusedBorderColor = Color(0x66FFFFFF),
+                        cursorColor = Color(0xFF00E5FF)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("preset_name_input")
+                )
+
+                if (isOverwrite) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "⚠️ An existing preset with this name will be updated with current slider values.",
+                        color = Color(0xFFFFB74D),
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    if (nameText.isNotBlank()) {
+                        onConfirmSave(nameText.trim())
+                    }
+                },
+                enabled = nameText.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF00E5FF),
+                    contentColor = Color(0xFF101014)
+                ),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.testTag("confirm_save_preset_button")
+            ) {
+                Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isOverwrite) "Update Preset" else "Save Preset",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("cancel_save_preset_button")
+            ) {
+                Text("Cancel", color = Color.LightGray)
+            }
+        },
+        containerColor = Color(0xFF1E2026),
+        shape = RoundedCornerShape(16.dp)
+    )
+}
+
+@Composable
+private fun DeletePresetConfirmDialog(
+    preset: CustomEqualizerPreset,
+    skin: PlayerSkinTheme,
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = null,
+                    tint = Color(0xFFFF5252),
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Delete Personal Preset?",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        },
+        text = {
+            Text(
+                text = "Are you sure you want to delete '${preset.name}'? This action cannot be undone.",
+                color = Color(0xFFCCCCCC),
+                fontSize = 14.sp
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.testTag("confirm_delete_preset_button")
+            ) {
+                Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = Color.LightGray)
+            }
+        },
+        containerColor = Color(0xFF1E2026),
+        shape = RoundedCornerShape(16.dp)
+    )
 }
 
 @Composable
@@ -418,28 +864,102 @@ fun BrushedAluminumEqualizerPanel(
         }
     }
 
+    val faceplateBrush = remember {
+        Brush.linearGradient(
+            colors = listOf(
+                Color(0xFFE4E7EE),
+                Color(0xFFD5D8E0),
+                Color(0xFFE0E3EB),
+                Color(0xFFCBCFD7),
+                Color(0xFFDFE2EA)
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(1000f, 1000f)
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .shadow(elevation = 8.dp, shape = RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
             .border(2.dp, Color(0xFF8E939D), RoundedCornerShape(12.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFFE4E7EE),
-                        Color(0xFFD5D8E0),
-                        Color(0xFFE0E3EB),
-                        Color(0xFFCBCFD7),
-                        Color(0xFFDFE2EA)
-                    ),
-                    start = Offset(0f, 0f),
-                    end = Offset(1000f, 1000f)
+            .background(faceplateBrush)
+            .drawWithCache {
+                val step = 10.dp.toPx()
+                val numLines = (size.height / step).toInt()
+                val darkTexturePath = Path()
+                val lightTexturePath = Path()
+                for (i in 0..numLines) {
+                    val y = i * step
+                    darkTexturePath.moveTo(0f, y)
+                    darkTexturePath.lineTo(size.width, y)
+                    lightTexturePath.moveTo(0f, y + 1f)
+                    lightTexturePath.lineTo(size.width, y + 1f)
+                }
+                val textureStroke = Stroke(width = 1f)
+
+                val screwRadius = 5.dp.toPx()
+                val margin = 10.dp.toPx()
+                val slotLen = screwRadius * 0.6f
+                val screwStroke = Stroke(width = 1f)
+                val screwCenters = listOf(
+                    Offset(margin, margin),
+                    Offset(margin, size.height - margin),
+                    Offset(size.width - margin, margin),
+                    Offset(size.width - margin, size.height - margin)
                 )
-            )
-            .drawBehind {
-                drawBrushedAluminumTexture()
-                drawRackScrews()
+                val screwBrushes = screwCenters.map { center ->
+                    Brush.radialGradient(
+                        colors = SCREW_GRADIENT_COLORS,
+                        center = center,
+                        radius = screwRadius
+                    )
+                }
+
+                onDrawBehind {
+                    drawPath(darkTexturePath, color = Color(0x14000000), style = textureStroke)
+                    drawPath(lightTexturePath, color = Color(0x18FFFFFF), style = textureStroke)
+                    drawLine(
+                        color = Color(0x80FFFFFF),
+                        start = Offset(0f, 1f),
+                        end = Offset(size.width, 1f),
+                        strokeWidth = 2f
+                    )
+                    drawLine(
+                        color = Color(0x55000000),
+                        start = Offset(0f, size.height - 1f),
+                        end = Offset(size.width, size.height - 1f),
+                        strokeWidth = 2f
+                    )
+
+                    for (idx in screwCenters.indices) {
+                        val center = screwCenters[idx]
+                        drawCircle(
+                            brush = screwBrushes[idx],
+                            radius = screwRadius,
+                            center = center
+                        )
+                        drawCircle(
+                            color = Color(0xFF3B3E45),
+                            radius = screwRadius,
+                            center = center,
+                            style = screwStroke
+                        )
+                        drawLine(
+                            color = Color(0xFF28292E),
+                            start = Offset(center.x - slotLen, center.y),
+                            end = Offset(center.x + slotLen, center.y),
+                            strokeWidth = 1.5f
+                        )
+                        drawLine(
+                            color = Color(0xFF28292E),
+                            start = Offset(center.x, center.y - slotLen),
+                            end = Offset(center.x, center.y + slotLen),
+                            strokeWidth = 1.5f
+                        )
+                    }
+                }
             }
             .padding(horizontal = 8.dp, vertical = 14.dp)
     ) {
@@ -533,6 +1053,7 @@ private fun VintageGraphicFaderColumn(
     val travelRange = (trackHeightPx - knobHeightPx).coerceAtLeast(0f)
 
     // Smooth continuous touch tracking (eliminates stair-step visual snapping while dragging)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
     var isDragging by remember { mutableStateOf(false) }
     var dragYOffset by remember { mutableFloatStateOf(0f) }
     var lastReportedDb by remember(band.levelDb) { mutableStateOf(band.levelDb) }
@@ -540,7 +1061,44 @@ private fun VintageGraphicFaderColumn(
     val nominalFraction = ((band.levelDb - (-12)) / 24f).coerceIn(0f, 1f)
     val nominalKnobTopPx = (travelRange * (1f - nominalFraction)).coerceAtLeast(0f)
     val currentKnobTopPx = if (isDragging) dragYOffset.coerceIn(0f, travelRange) else nominalKnobTopPx
-    val knobTopDp = with(density) { currentKnobTopPx.toDp() }
+
+    val knobBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF32343A),
+                Color(0xFF1C1D22),
+                Color(0xFF121316),
+                Color(0xFF282A30)
+            )
+        )
+    }
+
+    val ledGlowColor = when {
+        band.levelDb > 0 -> Color(0xFF00E5FF)
+        band.levelDb < 0 -> Color(0xFFFF9100)
+        else -> Color(0xFF40C4FF)
+    }
+    val ledBrush = remember(band.levelDb) {
+        val ledCoreColor = when {
+            band.levelDb > 0 -> Color(0xFFE0F7FA)
+            band.levelDb < 0 -> Color(0xFFFFE0B2)
+            else -> Color(0xFFE1F5FE)
+        }
+        val ledBezelColor = when {
+            band.levelDb > 0 -> Color(0xFF0288D1)
+            band.levelDb < 0 -> Color(0xFFE65100)
+            else -> Color(0xFF007799)
+        }
+        Brush.radialGradient(
+            colors = listOf(
+                ledCoreColor,
+                ledGlowColor,
+                ledBezelColor,
+                Color(0xFF0A0C10)
+            ),
+            center = Offset(11.dp.value * 0.5f, 13.dp.value * 0.5f)
+        )
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -568,14 +1126,13 @@ private fun VintageGraphicFaderColumn(
                 .pointerInput(band.bandIndex) {
                     detectTapGestures(
                         onDoubleTap = {
-                            // Double-tap instantly zeroes out this band to unity (0 dB)!
-                            onValueChange(0)
+                            currentOnValueChange(0)
                         },
                         onTap = { offset ->
                             val clampedY = (offset.y - knobHeightPx / 2f).coerceIn(0f, travelRange)
                             val fraction = 1f - (clampedY / travelRange.coerceAtLeast(1f))
                             val newDb = (-12 + (fraction * 24f)).roundToInt().coerceIn(-12, 12)
-                            onValueChange(newDb)
+                            currentOnValueChange(newDb)
                         }
                     )
                 }
@@ -595,70 +1152,73 @@ private fun VintageGraphicFaderColumn(
                             val newDb = (-12 + (fraction * 24f)).roundToInt().coerceIn(-12, 12)
                             if (newDb != lastReportedDb) {
                                 lastReportedDb = newDb
-                                onValueChange(newDb)
+                                currentOnValueChange(newDb)
                             }
                         }
                     )
                 }
         ) {
-            // Background Canvas: Ticks and Recessed Slot
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val slotWidth = 10.dp.toPx()
-                val centerX = size.width / 2f
-                val slotLeft = centerX - (slotWidth / 2f)
-                val cornerRadius = CornerRadius(slotWidth / 2f, slotWidth / 2f)
+            // Background Canvas: Ticks and Recessed Slot (cached per track size)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val slotWidth = 10.dp.toPx()
+                        val centerX = size.width / 2f
+                        val slotLeft = centerX - (slotWidth / 2f)
+                        val slotRight = centerX + (slotWidth / 2f)
+                        val cornerRadius = CornerRadius(slotWidth / 2f, slotWidth / 2f)
+                        val slotBrush = Brush.verticalGradient(colors = SLOT_GRADIENT_COLORS)
+                        val tickGap = 2.dp.toPx()
+                        val slotGuideMargin = 8.dp.toPx()
+                        val slotGuideStroke = 1.dp.toPx()
+                        val tickColor = Color(0xFF1E2024)
 
-                // Draw Horizontal Tick Marks flanking the slot on both sides using precomputed FADER_TICK_STEPS
-                for (step in FADER_TICK_STEPS) {
-                    val tickY = size.height * (1f - step.fraction)
-                    val tickLength = if (step.fraction == 0.5f) 7.dp.toPx() else if (step.isMajor) 5.5.dp.toPx() else 3.5.dp.toPx()
-                    val strokeWidth = if (step.fraction == 0.5f) 2.dp.toPx() else if (step.isMajor) 1.5.dp.toPx() else 1.dp.toPx()
-                    val tickColor = Color(0xFF1E2024)
+                        onDrawBehind {
+                            for (step in FADER_TICK_STEPS) {
+                                val tickY = size.height * (1f - step.fraction)
+                                val tickLength = if (step.fraction == 0.5f) 7.dp.toPx() else if (step.isMajor) 5.5.dp.toPx() else 3.5.dp.toPx()
+                                val strokeWidth = if (step.fraction == 0.5f) 2.dp.toPx() else if (step.isMajor) 1.5.dp.toPx() else 1.dp.toPx()
 
-                    // Left tick
-                    drawLine(
-                        color = tickColor,
-                        start = Offset(slotLeft - 2.dp.toPx() - tickLength, tickY),
-                        end = Offset(slotLeft - 2.dp.toPx(), tickY),
-                        strokeWidth = strokeWidth,
-                        cap = StrokeCap.Square
-                    )
+                                drawLine(
+                                    color = tickColor,
+                                    start = Offset(slotLeft - tickGap - tickLength, tickY),
+                                    end = Offset(slotLeft - tickGap, tickY),
+                                    strokeWidth = strokeWidth,
+                                    cap = StrokeCap.Square
+                                )
+                                drawLine(
+                                    color = tickColor,
+                                    start = Offset(slotRight + tickGap, tickY),
+                                    end = Offset(slotRight + tickGap + tickLength, tickY),
+                                    strokeWidth = strokeWidth,
+                                    cap = StrokeCap.Square
+                                )
+                            }
 
-                    // Right tick
-                    val slotRight = centerX + (slotWidth / 2f)
-                    drawLine(
-                        color = tickColor,
-                        start = Offset(slotRight + 2.dp.toPx(), tickY),
-                        end = Offset(slotRight + 2.dp.toPx() + tickLength, tickY),
-                        strokeWidth = strokeWidth,
-                        cap = StrokeCap.Square
-                    )
-                }
+                            drawRoundRect(
+                                color = Color(0x33000000),
+                                topLeft = Offset(slotLeft - 1f, -1f),
+                                size = Size(slotWidth + 2f, size.height + 2f),
+                                cornerRadius = cornerRadius
+                            )
 
-                // Recessed Capsule Slot (Deep dark groove cut into the faceplate)
-                drawRoundRect(
-                    color = Color(0x33000000),
-                    topLeft = Offset(slotLeft - 1f, -1f),
-                    size = Size(slotWidth + 2f, size.height + 2f),
-                    cornerRadius = cornerRadius
-                )
+                            drawRoundRect(
+                                brush = slotBrush,
+                                topLeft = Offset(slotLeft, 0f),
+                                size = Size(slotWidth, size.height),
+                                cornerRadius = cornerRadius
+                            )
 
-                // Dark slot interior using precomputed colors
-                drawRoundRect(
-                    brush = Brush.verticalGradient(colors = SLOT_GRADIENT_COLORS),
-                    topLeft = Offset(slotLeft, 0f),
-                    size = Size(slotWidth, size.height),
-                    cornerRadius = cornerRadius
-                )
-
-                // Center guide line inside slot
-                drawLine(
-                    color = Color(0x22FFFFFF),
-                    start = Offset(centerX, 8.dp.toPx()),
-                    end = Offset(centerX, size.height - 8.dp.toPx()),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
+                            drawLine(
+                                color = Color(0x22FFFFFF),
+                                start = Offset(centerX, slotGuideMargin),
+                                end = Offset(centerX, size.height - slotGuideMargin),
+                                strokeWidth = slotGuideStroke
+                            )
+                        }
+                    }
+            )
 
             // Draggable Knob with Glowing LED Jewel - uses lambda offset { IntOffset(...) } to skip recomposition during drag
             Box(
@@ -668,16 +1228,7 @@ private fun VintageGraphicFaderColumn(
                     .size(width = 28.dp, height = 22.dp)
                     .shadow(elevation = 4.dp, shape = RoundedCornerShape(3.dp))
                     .clip(RoundedCornerShape(3.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Color(0xFF32343A),
-                                Color(0xFF1C1D22),
-                                Color(0xFF121316),
-                                Color(0xFF282A30)
-                            )
-                        )
-                    )
+                    .background(knobBrush)
                     .border(1.dp, Color(0xFF4A4E58), RoundedCornerShape(3.dp)),
                 contentAlignment = Alignment.Center
             ) {
@@ -697,38 +1248,11 @@ private fun VintageGraphicFaderColumn(
                     )
                 }
 
-                // Illuminated LED Jewel / Lens
-                val ledCoreColor = when {
-                    band.levelDb > 0 -> Color(0xFFE0F7FA) // Glowing cyan core for boost
-                    band.levelDb < 0 -> Color(0xFFFFE0B2) // Warm amber core for cut
-                    else -> Color(0xFFE1F5FE)             // Ice blue for unity
-                }
-                val ledGlowColor = when {
-                    band.levelDb > 0 -> Color(0xFF00E5FF)
-                    band.levelDb < 0 -> Color(0xFFFF9100)
-                    else -> Color(0xFF40C4FF)
-                }
-                val ledBezelColor = when {
-                    band.levelDb > 0 -> Color(0xFF0288D1)
-                    band.levelDb < 0 -> Color(0xFFE65100)
-                    else -> Color(0xFF007799)
-                }
-
                 Box(
                     modifier = Modifier
                         .size(width = 11.dp, height = 13.dp)
                         .clip(RoundedCornerShape(2.dp))
-                        .background(
-                            Brush.radialGradient(
-                                colors = listOf(
-                                    ledCoreColor,
-                                    ledGlowColor,
-                                    ledBezelColor,
-                                    Color(0xFF0A0C10)
-                                ),
-                                center = Offset(11.dp.value * 0.5f, 13.dp.value * 0.5f)
-                            )
-                        )
+                        .background(ledBrush)
                         .border(1.dp, ledGlowColor.copy(alpha = 0.8f), RoundedCornerShape(2.dp)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -819,6 +1343,26 @@ fun RealTimeEqCurveDisplay(
     bands: List<EqualizerBandInfo>,
     modifier: Modifier = Modifier
 ) {
+    val curveFillBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color(0xFF00E5FF).copy(alpha = 0.22f),
+                Color(0xFF00E5FF).copy(alpha = 0.04f),
+                Color.Transparent
+            )
+        )
+    }
+    val curveTraceBrush = remember {
+        Brush.horizontalGradient(
+            colors = listOf(
+                Color(0xFF00E5FF),
+                Color(0xFF69F0AE),
+                Color(0xFFFFD54F),
+                Color(0xFFFF5252)
+            )
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -888,30 +1432,18 @@ fun RealTimeEqCurveDisplay(
             // Translucent glowing gradient fill under curve
             drawPath(
                 path = fillPath,
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFF00E5FF).copy(alpha = 0.22f),
-                        Color(0xFF00E5FF).copy(alpha = 0.04f),
-                        Color.Transparent
-                    )
-                )
+                brush = curveFillBrush
             )
 
             // Multi-color neon response trace
             drawPath(
                 path = path,
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color(0xFF00E5FF),
-                        Color(0xFF69F0AE),
-                        Color(0xFFFFD54F),
-                        Color(0xFFFF5252)
-                    )
-                ),
+                brush = curveTraceBrush,
                 style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
             )
 
             // Band anchor dots
+            val dotRadius = 2.5.dp.toPx()
             points.forEachIndexed { idx, pt ->
                 val level = bands[idx].levelDb
                 val dotColor = when {
@@ -919,7 +1451,7 @@ fun RealTimeEqCurveDisplay(
                     level < 0 -> Color(0xFFFF9100)
                     else -> Color.White.copy(alpha = 0.75f)
                 }
-                drawCircle(color = dotColor, radius = 2.5.dp.toPx(), center = pt)
+                drawCircle(color = dotColor, radius = dotRadius, center = pt)
             }
         }
 
@@ -987,90 +1519,3 @@ private fun CenterScaleColumn() {
     }
 }
 
-/**
- * Realistic fine brushed aluminum texture drawn across the faceplate.
- */
-private fun DrawScope.drawBrushedAluminumTexture() {
-    val step = 10.dp.toPx()
-    val numLines = (size.height / step).toInt()
-
-    for (i in 0..numLines) {
-        val y = i * step
-        drawLine(
-            color = Color(0x14000000),
-            start = Offset(0f, y),
-            end = Offset(size.width, y),
-            strokeWidth = 1f
-        )
-        drawLine(
-            color = Color(0x18FFFFFF),
-            start = Offset(0f, y + 1f),
-            end = Offset(size.width, y + 1f),
-            strokeWidth = 1f
-        )
-    }
-
-    // Top bevel highlight (metallic shine)
-    drawLine(
-        color = Color(0x80FFFFFF),
-        start = Offset(0f, 1f),
-        end = Offset(size.width, 1f),
-        strokeWidth = 2f
-    )
-
-    // Bottom shadow
-    drawLine(
-        color = Color(0x55000000),
-        start = Offset(0f, size.height - 1f),
-        end = Offset(size.width, size.height - 1f),
-        strokeWidth = 2f
-    )
-}
-
-/**
- * 4 Vintage rack screws in the corners for that studio equipment feel.
- */
-private fun DrawScope.drawRackScrews() {
-    val screwRadius = 5.dp.toPx()
-    val margin = 10.dp.toPx()
-    val slotLen = screwRadius * 0.6f
-
-    val xs = floatArrayOf(margin, size.width - margin)
-    val ys = floatArrayOf(margin, size.height - margin)
-
-    for (x in xs) {
-        for (y in ys) {
-            val center = Offset(x, y)
-            // Screw head base
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = SCREW_GRADIENT_COLORS,
-                    center = center,
-                    radius = screwRadius
-                ),
-                radius = screwRadius,
-                center = center
-            )
-            // Outer dark bezel
-            drawCircle(
-                color = Color(0xFF3B3E45),
-                radius = screwRadius,
-                center = center,
-                style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f)
-            )
-            // Screw cross slot
-            drawLine(
-                color = Color(0xFF28292E),
-                start = Offset(center.x - slotLen, center.y),
-                end = Offset(center.x + slotLen, center.y),
-                strokeWidth = 1.5f
-            )
-            drawLine(
-                color = Color(0xFF28292E),
-                start = Offset(center.x, center.y - slotLen),
-                end = Offset(center.x, center.y + slotLen),
-                strokeWidth = 1.5f
-            )
-        }
-    }
-}

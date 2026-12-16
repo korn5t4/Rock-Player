@@ -17,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [36])
 class LockScreenPlayerTest {
 
     @Test
@@ -37,6 +37,13 @@ class LockScreenPlayerTest {
         // Wake screen on track change
         prefs.wakeScreenOnTrackChange = true
         assertEquals(true, prefs.wakeScreenOnTrackChange)
+
+        // Show song quality and type defaults to false
+        assertEquals(false, prefs.showSongQualityAndType)
+        prefs.showSongQualityAndType = true
+        assertEquals(true, prefs.showSongQualityAndType)
+        prefs.showSongQualityAndType = false
+        assertEquals(false, prefs.showSongQualityAndType)
     }
 
     @Test
@@ -68,5 +75,13 @@ class LockScreenPlayerTest {
         val createdChannel = notificationManager.getNotificationChannel(RockPlaybackService.CHANNEL_ID)
         assertNotNull("Notification channel should exist", createdChannel)
         assertEquals(Notification.VISIBILITY_PUBLIC, createdChannel.lockscreenVisibility)
+    }
+
+    @Test
+    fun testServiceStartOrUpdateDoesNotThrow() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        RockPlaybackService.startOrUpdate(context)
+        // Verify startOrUpdate executes safely without exceptions
+        assertTrue(true)
     }
 }

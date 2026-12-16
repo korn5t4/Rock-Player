@@ -1,5 +1,6 @@
 package com.example.data.audio
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
@@ -16,10 +17,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sin
 import kotlin.random.Random
@@ -93,7 +94,7 @@ class RockAudioEngine(private val context: Context) {
     val visualizerPeaks: StateFlow<FloatArray> = _visualizerPeaks.asStateFlow()
 
     // Real-time Waveform data (-1f..1f)
-    private val _waveformPoints = MutableStateFlow(FloatArray(64) { 0f })
+    private val _waveformPoints = MutableStateFlow(FloatArray(64))
     val waveformPoints: StateFlow<FloatArray> = _waveformPoints.asStateFlow()
 
     // Pre-allocated double buffers to completely eliminate heap allocation during ~30 FPS visualizer updates
@@ -101,8 +102,8 @@ class RockAudioEngine(private val context: Context) {
     private val barsBufferB = FloatArray(24) { 0.05f }
     private var useBarsBufferA = true
 
-    private val waveBufferA = FloatArray(64) { 0f }
-    private val waveBufferB = FloatArray(64) { 0f }
+    private val waveBufferA = FloatArray(64)
+    private val waveBufferB = FloatArray(64)
     private var useWaveBufferA = true
 
     // Peak levels for reactive visualizer
@@ -115,6 +116,9 @@ class RockAudioEngine(private val context: Context) {
     private var hasHardwareVisualizer = false
     private var hardwareVisualizerSupported: Boolean? = null
     private var hardwareEqualizerSupported: Boolean? = null
+    private var isPrepared = false
+    private var pendingAutoStart = false
+    private var pendingSeekPositionMs = 0L
 
     var onSongCompletedListener: (() -> Unit)? = null
 
@@ -124,6 +128,7 @@ class RockAudioEngine(private val context: Context) {
         // Exact setup from user's uploaded image (grafick equalizer.png)
         val PHOTO_ROCK_SETUP_DB = listOf(0, 7, 10, 9, 0, 0, 5, 9, 5, 0)
 
+        @SuppressLint("StaticFieldLeak")
         @Volatile
         private var instance: RockAudioEngine? = null
 
@@ -169,8 +174,15 @@ class RockAudioEngine(private val context: Context) {
 
     // Pre-calculated EQ factors for the 24 visualizer bins (recomputed only on EQ change, 0ms per frame)
     private val cachedEqFactors = FloatArray(24) { 1.0f }
+    private val cachedHwEqFactors = FloatArray(24) { 1.0f }
     private var cachedBassBoost = 0f
     private var cachedTrebleBoost = 0f
+
+    // Cached FFT bin ranges keyed by (sampleRateHz, fftSize) so log/exp are computed once per track
+    private var cachedFftSampleRateHz = -1
+    private var cachedFftSize = -1
+    private val cachedFftK0 = IntArray(24) { 1 }
+    private val cachedFftK1 = IntArray(24) { 1 }
 
     // Double-buffered peaks to eliminate FloatArray allocations at 60fps
     private val peaksBufferA = FloatArray(24) { 0.05f }
@@ -215,6 +227,7 @@ class RockAudioEngine(private val context: Context) {
             val freq = PRECOMPUTED_LOG_FREQS[i]
             val eqDb = interpolateDbForFreq(freq, bands)
             cachedEqFactors[i] = (1.0f + (eqDb / 12.0f) * 0.65f).coerceIn(0.2f, 2.2f)
+            cachedHwEqFactors[i] = Math.pow(10.0, (eqDb / 20.0).toDouble()).toFloat().coerceIn(0.35f, 2.8f)
         }
         cachedBassBoost = interpolateDbForFreq(80, bands) / 12.0f
         cachedTrebleBoost = interpolateDbForFreq(4000, bands) / 12.0f
@@ -285,6 +298,10 @@ class RockAudioEngine(private val context: Context) {
     private fun loadSong(song: Song, autoStart: Boolean, initialPositionMs: Long = 0L) {
         try {
             releaseMediaPlayer()
+            isPrepared = false
+            pendingAutoStart = autoStart
+            pendingSeekPositionMs = initialPositionMs.coerceAtLeast(0L)
+            _durationMs.value = song.durationMs.coerceAtLeast(0L)
 
             val mp = MediaPlayer().apply {
                 setAudioAttributes(
@@ -295,30 +312,42 @@ class RockAudioEngine(private val context: Context) {
                 )
                 setDataSource(context, Uri.parse(song.uriString))
                 setOnPreparedListener { player ->
+                    if (mediaPlayer !== player) return@setOnPreparedListener
+                    isPrepared = true
                     _durationMs.value = player.duration.toLong().coerceAtLeast(song.durationMs)
                     attachEqualizer(player.audioSessionId)
                     attachVisualizer(player.audioSessionId)
 
-                    if (initialPositionMs > 0L) {
-                        val seekTarget = initialPositionMs.coerceIn(0L, player.duration.toLong())
-                        player.seekTo(seekTarget.toInt())
+                    val requestedSeek = pendingSeekPositionMs
+                    if (requestedSeek > 0L) {
+                        val seekTarget = requestedSeek.coerceIn(0L, player.duration.toLong().coerceAtLeast(0L))
+                        try {
+                            player.seekTo(seekTarget.toInt())
+                        } catch (_: IllegalStateException) {}
                         _currentPositionMs.value = seekTarget
                     }
 
-                    if (autoStart) {
-                        player.start()
-                        _isPlaying.value = true
-                        startTicker()
+                    if (pendingAutoStart) {
+                        try {
+                            player.start()
+                            _isPlaying.value = true
+                            startTicker()
+                        } catch (_: IllegalStateException) {
+                            _isPlaying.value = false
+                        }
                     } else {
                         _isPlaying.value = false
                     }
                     savePlaybackState()
+                    notifyWidgetUpdate()
                 }
                 setOnCompletionListener {
                     handleTrackCompletion()
                 }
                 setOnErrorListener { _, what, extra ->
                     Log.e("RockAudioEngine", "MediaPlayer error: what=$what extra=$extra")
+                    isPrepared = false
+                    pendingAutoStart = false
                     _isPlaying.value = false
                     stopTicker()
                     notifyWidgetUpdate()
@@ -385,13 +414,28 @@ class RockAudioEngine(private val context: Context) {
             return
         }
 
-        if (mp.isPlaying) {
-            mp.pause()
+        if (!isPrepared) {
+            pendingAutoStart = !pendingAutoStart
+            _isPlaying.value = pendingAutoStart
+            notifyWidgetUpdate()
+            return
+        }
+
+        val isMpPlaying = try {
+            mp.isPlaying
+        } catch (e: IllegalStateException) {
+            false
+        }
+
+        if (isMpPlaying) {
+            try { mp.pause() } catch (_: IllegalStateException) {}
+            pendingAutoStart = false
             _isPlaying.value = false
             stopTicker()
             savePlaybackState()
         } else {
-            mp.start()
+            try { mp.start() } catch (_: IllegalStateException) {}
+            pendingAutoStart = true
             _isPlaying.value = true
             startTicker()
             savePlaybackState()
@@ -436,9 +480,18 @@ class RockAudioEngine(private val context: Context) {
     }
 
     fun seekTo(positionMs: Long) {
+        val clamped = positionMs.coerceIn(0, _durationMs.value.coerceAtLeast(0L))
+        if (!isPrepared) {
+            pendingSeekPositionMs = clamped
+            _currentPositionMs.value = clamped
+            prefs.lastPositionMs = clamped
+            _currentSong.value?.let { s -> prefs.lastSongId = s.id }
+            return
+        }
         mediaPlayer?.let {
-            val clamped = positionMs.coerceIn(0, _durationMs.value)
-            it.seekTo(clamped.toInt())
+            try {
+                it.seekTo(clamped.toInt())
+            } catch (_: IllegalStateException) {}
             _currentPositionMs.value = clamped
             prefs.lastPositionMs = clamped
             _currentSong.value?.let { s -> prefs.lastSongId = s.id }
@@ -539,21 +592,41 @@ class RockAudioEngine(private val context: Context) {
 
     fun applyPreset(presetName: String) {
         _currentPreset.value = presetName
-        val presetLevels = when (presetName) {
-            "Rock", "Photo Setup", "Classic Rock" -> PHOTO_ROCK_SETUP_DB // [0, 7, 10, 9, 0, 0, 5, 9, 5, 0]
-            "Heavy Metal" -> listOf(3, 8, 7, 1, -2, -1, 4, 8, 7, 4)
-            "Hard Rock" -> listOf(4, 9, 8, 2, -1, 2, 6, 9, 7, 3)
-            "Bass Boost" -> listOf(8, 11, 9, 6, 2, 0, -1, -2, -2, -3)
-            "Electronic / Dance" -> listOf(6, 9, 5, 0, -2, 1, 3, 6, 8, 7)
-            "Acoustic" -> listOf(3, 4, 3, 2, 2, 3, 4, 5, 4, 2)
-            "Vocal Lead" -> listOf(-3, -2, 0, 2, 5, 6, 5, 3, 1, 0)
-            "Flat" -> listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
-            else -> PHOTO_ROCK_SETUP_DB
+        val customMatch = try {
+            prefs.getCustomPresets().firstOrNull { it.name.equals(presetName, ignoreCase = true) }
+        } catch (e: Exception) { null }
+
+        val presetLevels = if (customMatch != null) {
+            customMatch.levels
+        } else {
+            when (presetName) {
+                "Rock", "Photo Setup", "Classic Rock" -> PHOTO_ROCK_SETUP_DB // [0, 7, 10, 9, 0, 0, 5, 9, 5, 0]
+                "Heavy Metal" -> listOf(3, 8, 7, 1, -2, -1, 4, 8, 7, 4)
+                "Hard Rock" -> listOf(4, 9, 8, 2, -1, 2, 6, 9, 7, 3)
+                "Bass Boost" -> listOf(8, 11, 9, 6, 2, 0, -1, -2, -2, -3)
+                "Electronic / Dance" -> listOf(6, 9, 5, 0, -2, 1, 3, 6, 8, 7)
+                "Acoustic" -> listOf(3, 4, 3, 2, 2, 3, 4, 5, 4, 2)
+                "Vocal Lead" -> listOf(-3, -2, 0, 2, 5, 6, 5, 3, 1, 0)
+                "Flat" -> listOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                else -> PHOTO_ROCK_SETUP_DB
+            }
         }
 
         val currentList = _equalizerBands.value
         val updated = currentList.mapIndexed { idx, band ->
-            val targetDb = presetLevels.getOrElse(idx) { 0 }
+            val targetDb = presetLevels.getOrElse(idx) { 0 }.coerceIn(-12, 12)
+            band.copy(levelDb = targetDb)
+        }
+        _equalizerBands.value = updated
+        updateCachedEqFactors(updated)
+        applyStoredEqualizerLevels()
+    }
+
+    fun applyCustomPresetLevels(levels: List<Int>, presetName: String) {
+        _currentPreset.value = presetName
+        val currentList = _equalizerBands.value
+        val updated = currentList.mapIndexed { idx, band ->
+            val targetDb = levels.getOrElse(idx) { 0 }.coerceIn(-12, 12)
             band.copy(levelDb = targetDb)
         }
         _equalizerBands.value = updated
@@ -598,6 +671,14 @@ class RockAudioEngine(private val context: Context) {
     }
 
     // --- Real-time Visualizer ---
+
+    fun retryVisualizerIfPermitted() {
+        val mp = mediaPlayer ?: return
+        if (!isPrepared || hasHardwareVisualizer || hardwareVisualizerSupported == false) return
+        try {
+            attachVisualizer(mp.audioSessionId)
+        } catch (_: Throwable) {}
+    }
 
     private fun attachVisualizer(audioSessionId: Int) {
         // If we already detected that hardware visualizer is unsupported, or audioSessionId is invalid
@@ -666,24 +747,33 @@ class RockAudioEngine(private val context: Context) {
         val numBars = 24
         val targetBars = if (useBarsBufferA) barsBufferA else barsBufferB
         val prevBars = if (useBarsBufferA) barsBufferB else barsBufferA
-        val bands = _equalizerBands.value
         val sampleRateHz = if (samplingRateMilliHz > 0) samplingRateMilliHz / 1000 else 44100
         val fftSize = fft.size
-        val nyquistHz = sampleRateHz / 2.0
-        val binWidthHz = sampleRateHz.toDouble() / fftSize.toDouble().coerceAtLeast(1.0)
+        val maxBin = (fftSize / 2) - 1
+        if (maxBin < 1) return
 
-        // 24 Logarithmically spaced frequency bands from 28 Hz to 18 kHz
-        val minFreq = 28.0
-        val maxFreq = 18000.0.coerceAtMost(nyquistHz)
-        val logRatio = Math.log(maxFreq / minFreq)
+        // Cache FFT bin boundaries once per (sampleRateHz, fftSize) pair instead of recomputing exp/log 24x per frame
+        if (cachedFftSampleRateHz != sampleRateHz || cachedFftSize != fftSize) {
+            val nyquistHz = sampleRateHz / 2.0
+            val binWidthHz = sampleRateHz.toDouble() / fftSize.toDouble().coerceAtLeast(1.0)
+            val minFreq = 28.0
+            val maxFreq = 18000.0.coerceAtMost(nyquistHz).coerceAtLeast(minFreq + 1.0)
+            val logRatio = Math.log(maxFreq / minFreq)
+            for (i in 0 until numBars) {
+                val f0 = minFreq * Math.exp(logRatio * (i.toDouble() / numBars))
+                val f1 = minFreq * Math.exp(logRatio * ((i + 1).toDouble() / numBars))
+                val k0 = (f0 / binWidthHz).toInt().coerceIn(1, maxBin)
+                val k1 = (f1 / binWidthHz).toInt().coerceIn(k0, maxBin)
+                cachedFftK0[i] = k0
+                cachedFftK1[i] = k1
+            }
+            cachedFftSampleRateHz = sampleRateHz
+            cachedFftSize = fftSize
+        }
 
         for (i in 0 until numBars) {
-            val f0 = minFreq * Math.exp(logRatio * (i.toDouble() / numBars))
-            val f1 = minFreq * Math.exp(logRatio * ((i + 1).toDouble() / numBars))
-            val centerF = Math.sqrt(f0 * f1).toInt()
-
-            val k0 = (f0 / binWidthHz).toInt().coerceIn(1, (fftSize / 2) - 1)
-            val k1 = (f1 / binWidthHz).toInt().coerceIn(k0, (fftSize / 2) - 1)
+            val k0 = cachedFftK0[i]
+            val k1 = cachedFftK1[i]
 
             var sumMag = 0.0
             var count = 0
@@ -703,10 +793,8 @@ class RockAudioEngine(private val context: Context) {
             val perceptualWeight = 1.0 + (i.toDouble() / numBars) * 0.45
             val normalizedMag = ((avgMag * perceptualWeight) / 64.0).toFloat().coerceIn(0.04f, 1.0f)
 
-            // Factor in precise real-time EQ boost/cut for this frequency
-            val eqDb = interpolateDbForFreq(centerF, bands)
-            val eqFactor = Math.pow(10.0, (eqDb / 20.0).toDouble()).toFloat().coerceIn(0.35f, 2.8f)
-            val rawValue = (normalizedMag * eqFactor).coerceIn(0.05f, 0.98f)
+            // Use precomputed real-time EQ boost/cut factor (zero Math.pow per FFT frame)
+            val rawValue = (normalizedMag * cachedHwEqFactors[i]).coerceIn(0.05f, 0.98f)
 
             // Fast attack (instant peak response, 0 lag) + smooth exponential ballistic decay
             val prev = prevBars[i]
@@ -858,7 +946,9 @@ class RockAudioEngine(private val context: Context) {
                         _waveformPoints.value = targetWave
                         delay(25)
                     } else {
-                        delay(300)
+                        // Suspend cleanly with zero CPU wakeups until playback resumes
+                        _isPlaying.first { it }
+                        idleCount = 0
                     }
                 }
             }
@@ -870,22 +960,26 @@ class RockAudioEngine(private val context: Context) {
         tickerJob = scope.launch {
             while (isActive && _isPlaying.value) {
                 mediaPlayer?.let { mp ->
-                    if (mp.isPlaying) {
-                        val pos = mp.currentPosition.toLong()
-                        _currentPositionMs.value = pos
-                        val sec = pos / 1000L
-                        if (sec != lastSavedSec) {
-                            lastSavedSec = sec
-                            prefs.lastPositionMs = pos
-                            _currentSong.value?.let { s -> prefs.lastSongId = s.id }
+                    try {
+                        if (mp.isPlaying) {
+                            val pos = mp.currentPosition.toLong()
+                            _currentPositionMs.value = pos
+                            val sec = pos / 1000L
+                            if (sec != lastSavedSec) {
+                                lastSavedSec = sec
+                                prefs.lastPositionMs = pos
+                                _currentSong.value?.let { s -> prefs.lastSongId = s.id }
+                            }
                         }
+                    } catch (_: IllegalStateException) {
+                        // Ignore while player is preparing or resetting
                     }
                 }
                 delay(150)
             }
         }
 
-        if (!hasHardwareVisualizer) {
+        if (!hasHardwareVisualizer && simVisualizerJob?.isActive != true) {
             startVisualizerSimulation()
         }
     }
@@ -917,6 +1011,8 @@ class RockAudioEngine(private val context: Context) {
     }
 
     private fun releaseMediaPlayer() {
+        isPrepared = false
+        pendingAutoStart = false
         stopTicker()
         try {
             visualizer?.enabled = false

@@ -30,7 +30,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -121,13 +123,14 @@ class LockScreenPlayerActivity : ComponentActivity() {
 
         val engine = RockAudioEngine.getInstance(applicationContext)
         val prefs = PlayerPreferences(applicationContext)
-        val currentSkin = PlayerSkins.getSkinById(prefs.selectedThemeId)
+        val currentSkin = prefs.getActiveSkin()
 
         setContent {
             MyApplicationTheme(darkTheme = true) {
                 LockScreenMiniPlayerContent(
                     engine = engine,
                     skin = currentSkin,
+                    showSongQualityAndType = prefs.showSongQualityAndType,
                     onUnlockAndOpenApp = {
                         requestUnlockAndOpenApp()
                     },
@@ -183,6 +186,7 @@ class LockScreenPlayerActivity : ComponentActivity() {
 fun LockScreenMiniPlayerContent(
     engine: RockAudioEngine,
     skin: PlayerSkinTheme,
+    showSongQualityAndType: Boolean = false,
     onUnlockAndOpenApp: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -233,6 +237,7 @@ fun LockScreenMiniPlayerContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 32.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -378,32 +383,34 @@ fun LockScreenMiniPlayerContent(
                             Column(
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(skin.albumFrameColor)
-                                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                                    ) {
+                                if (showSongQualityAndType) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(skin.albumFrameColor)
+                                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "HI-RES",
+                                                color = Color.Black,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Black,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "HI-RES",
-                                            color = Color.Black,
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.Black,
+                                            text = currentSong?.format ?: "MP3",
+                                            color = skin.textCyanColor,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
                                             fontFamily = FontFamily.Monospace
                                         )
                                     }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = currentSong?.format ?: "MP3",
-                                        color = skin.textCyanColor,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
 
-                                Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                }
 
                                 Text(
                                     text = currentSong?.title ?: "No Rock Track Loaded",

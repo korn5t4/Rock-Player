@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ColorLens
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.GraphicEq
@@ -45,9 +46,11 @@ import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Widgets
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -58,6 +61,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -77,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.image.AlbumArtDiskCache
+import com.example.data.model.CustomThemeConfig
 import com.example.data.repository.MusicScanner
 import com.example.ui.theme.PlayerSkinTheme
 import com.example.ui.theme.PlayerSkins
@@ -98,12 +104,21 @@ fun SettingsView(
     onRescanFolder: () -> Unit = {},
     onClearFolder: () -> Unit = {},
     cachedTrackCount: Int = 0,
+    showSongQualityAndType: Boolean = false,
+    onShowSongQualityAndTypeChange: (Boolean) -> Unit = {},
     onClearScanCache: () -> Unit = {},
+    customThemes: List<CustomThemeConfig> = emptyList(),
+    onSaveCustomTheme: (CustomThemeConfig) -> Unit = {},
+    onDeleteCustomTheme: (String) -> Unit = {},
     onCloseApp: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scrollState = rememberScrollState()
+    var showThemeCustomizer by remember { mutableStateOf(false) }
+    var editingThemeConfig by remember { mutableStateOf<CustomThemeConfig?>(null) }
+    var themeToDelete by remember { mutableStateOf<CustomThemeConfig?>(null) }
+
     val folderPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
@@ -111,6 +126,65 @@ fun SettingsView(
             MusicScanner.takeAndPersistFolderPermission(context, uri)
             onFolderPicked(uri)
         }
+    }
+
+    if (showThemeCustomizer) {
+        ThemeCustomizerDialog(
+            initialTheme = editingThemeConfig,
+            existingCustomThemes = customThemes,
+            onDismiss = {
+                showThemeCustomizer = false
+                editingThemeConfig = null
+            },
+            onSaveTheme = { config ->
+                showThemeCustomizer = false
+                editingThemeConfig = null
+                onSaveCustomTheme(config)
+            }
+        )
+    }
+
+    themeToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { themeToDelete = null },
+            title = {
+                Text(
+                    text = "Delete Personal Theme?",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            },
+            text = {
+                Text(
+                    text = "Remove '${target.name}' from your personal themes?",
+                    color = Color(0xFFCCCCCC),
+                    fontSize = 14.sp
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val id = target.id
+                        themeToDelete = null
+                        onDeleteCustomTheme(id)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD32F2F)),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.testTag("confirm_delete_theme_button")
+                ) {
+                    Text("Delete", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { themeToDelete = null }) {
+                    Text("Cancel", color = Color.LightGray)
+                }
+            },
+            containerColor = Color(0xFF1E2026),
+            shape = RoundedCornerShape(16.dp)
+        )
     }
 
     Box(
@@ -236,6 +310,78 @@ fun SettingsView(
                         uncheckedTrackColor = Color(0xFF2A2A32)
                     ),
                     modifier = Modifier.testTag("auto_play_switch")
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // Display Song Quality & Type Toggle
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = currentSkin.surfaceColor),
+            border = androidx.compose.foundation.BorderStroke(1.dp, currentSkin.cardBorderColor),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("song_quality_display_card")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(currentSkin.albumFrameColor.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Default.HighQuality,
+                            contentDescription = null,
+                            tint = currentSkin.albumFrameColor,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column {
+                        Text(
+                            text = "Display Song Quality & Type",
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Show audio format badges (MP3, FLAC, HI-RES) on tracks",
+                            color = Color.Gray,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Switch(
+                    checked = showSongQualityAndType,
+                    onCheckedChange = onShowSongQualityAndTypeChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentSkin.playButtonColor,
+                        checkedTrackColor = currentSkin.albumFrameColor,
+                        uncheckedThumbColor = Color.Gray,
+                        uncheckedTrackColor = Color(0xFF2A2A32)
+                    ),
+                    modifier = Modifier.testTag("song_quality_switch")
                 )
             }
         }
@@ -382,7 +528,7 @@ fun SettingsView(
                         OutlinedButton(
                             onClick = onRescanFolder,
                             shape = RoundedCornerShape(8.dp),
-                            border = ButtonDefaults.outlinedButtonBorder.copy(
+                            border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
                                 brush = androidx.compose.ui.graphics.SolidColor(currentSkin.textCyanColor.copy(alpha = 0.7f))
                             ),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = currentSkin.textCyanColor)
@@ -395,7 +541,7 @@ fun SettingsView(
                         OutlinedButton(
                             onClick = onClearFolder,
                             shape = RoundedCornerShape(8.dp),
-                            border = ButtonDefaults.outlinedButtonBorder.copy(
+                            border = ButtonDefaults.outlinedButtonBorder(enabled = true).copy(
                                 brush = androidx.compose.ui.graphics.SolidColor(Color.Gray.copy(alpha = 0.5f))
                             ),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.LightGray)
@@ -886,14 +1032,38 @@ fun SettingsView(
         Spacer(modifier = Modifier.height(24.dp))
 
         // SECTION 2: CUSTOMIZABLE DARK THEME
-        Text(
-            text = "CUSTOMIZABLE DARK THEMES",
-            color = currentSkin.textCyanColor,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace,
-            letterSpacing = 1.sp
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "CUSTOMIZABLE DARK THEMES",
+                color = currentSkin.textCyanColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.sp
+            )
+            OutlinedButton(
+                onClick = {
+                    editingThemeConfig = null
+                    showThemeCustomizer = true
+                },
+                shape = RoundedCornerShape(8.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, currentSkin.albumFrameColor.copy(alpha = 0.8f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = currentSkin.albumFrameColor,
+                    containerColor = currentSkin.albumFrameColor.copy(alpha = 0.12f)
+                ),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                modifier = Modifier.testTag("btn_create_personal_theme")
+            ) {
+                Icon(Icons.Default.ColorLens, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("+ Personal Color", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
         Spacer(modifier = Modifier.height(8.dp))
 
         Column(
@@ -905,12 +1075,71 @@ fun SettingsView(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (customThemes.isNotEmpty()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Star,
+                        contentDescription = null,
+                        tint = currentSkin.albumFrameColor,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "MY PERSONAL COLOR THEMES (${customThemes.size})",
+                        color = currentSkin.albumFrameColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+
+                customThemes.forEach { customConfig ->
+                    val customSkin = customConfig.toPlayerSkinTheme()
+                    val isSelected = currentSkin.id == customConfig.id
+                    PersonalThemeOptionItem(
+                        skin = customSkin,
+                        isSelected = isSelected,
+                        onSelect = { onSelectSkin(customSkin) },
+                        onEdit = {
+                            editingThemeConfig = customConfig
+                            showThemeCustomizer = true
+                        },
+                        onDelete = { themeToDelete = customConfig }
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "BUILT-IN ROCK THEMES",
+                    color = Color.LightGray,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+            }
+
             PlayerSkins.allSkins.forEach { skin ->
                 val isSelected = currentSkin.id == skin.id
                 SkinThemeOptionItem(
                     skin = skin,
                     isSelected = isSelected,
-                    onSelect = { onSelectSkin(skin) }
+                    onSelect = { onSelectSkin(skin) },
+                    onCustomizeFromSkin = {
+                        editingThemeConfig = CustomThemeConfig(
+                            name = "${skin.name.substringBefore(" (")} Remix",
+                            primaryColorArgb = skin.albumFrameColor.toArgb().toLong() and 0xFFFFFFFFL,
+                            secondaryColorArgb = skin.textCyanColor.toArgb().toLong() and 0xFFFFFFFFL,
+                            highlightColorArgb = skin.playButtonColor.toArgb().toLong() and 0xFFFFFFFFL,
+                            backgroundColorArgb = skin.backgroundColor.toArgb().toLong() and 0xFFFFFFFFL,
+                            surfaceColorArgb = skin.surfaceColor.toArgb().toLong() and 0xFFFFFFFFL,
+                            autoHarmonize = false
+                        )
+                        showThemeCustomizer = true
+                    }
                 )
             }
         }
@@ -1308,10 +1537,114 @@ fun SettingsView(
 }
 
 @Composable
+private fun PersonalThemeOptionItem(
+    skin: PlayerSkinTheme,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isSelected) Color(0x33FFFFFF) else Color(0x16FFFFFF))
+            .border(
+                1.dp,
+                if (isSelected) skin.albumFrameColor else skin.albumFrameColor.copy(alpha = 0.35f),
+                RoundedCornerShape(10.dp)
+            )
+            .clickable { onSelect() }
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("personal_theme_option_${skin.id}"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = skin.name,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(skin.albumFrameColor.copy(alpha = 0.22f))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = "PERSONAL",
+                        color = skin.albumFrameColor,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ThemeSwatchCircle(skin.albumFrameColor)
+                ThemeSwatchCircle(skin.textCyanColor)
+                ThemeSwatchCircle(skin.playButtonColor)
+                ThemeSwatchCircle(skin.surfaceColor)
+                ThemeSwatchCircle(skin.backgroundColor)
+            }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onEdit,
+                modifier = Modifier.testTag("btn_edit_theme_${skin.id}")
+            ) {
+                Icon(
+                    Icons.Default.Edit,
+                    contentDescription = "Edit personal theme",
+                    tint = skin.textCyanColor,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.testTag("btn_delete_theme_${skin.id}")
+            ) {
+                Icon(
+                    Icons.Default.Delete,
+                    contentDescription = "Delete personal theme",
+                    tint = Color(0xFFFF6B6B),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(skin.albumFrameColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = "Selected",
+                        tint = Color.Black,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SkinThemeOptionItem(
     skin: PlayerSkinTheme,
     isSelected: Boolean,
-    onSelect: () -> Unit
+    onSelect: () -> Unit,
+    onCustomizeFromSkin: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -1329,7 +1662,7 @@ private fun SkinThemeOptionItem(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = skin.name,
                 color = Color.White,
@@ -1337,54 +1670,53 @@ private fun SkinThemeOptionItem(
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
             )
             Spacer(modifier = Modifier.height(4.dp))
-            // Color palette swatches
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(skin.albumFrameColor)
-                        .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(skin.textCyanColor)
-                        .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(skin.playButtonColor)
-                        .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                )
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clip(CircleShape)
-                        .background(skin.backgroundColor)
-                        .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
-                )
+                ThemeSwatchCircle(skin.albumFrameColor)
+                ThemeSwatchCircle(skin.textCyanColor)
+                ThemeSwatchCircle(skin.playButtonColor)
+                ThemeSwatchCircle(skin.backgroundColor)
             }
         }
 
-        if (isSelected) {
-            Box(
-                modifier = Modifier
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(skin.albumFrameColor),
-                contentAlignment = Alignment.Center
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = onCustomizeFromSkin,
+                modifier = Modifier.testTag("btn_remix_theme_${skin.id}")
             ) {
                 Icon(
-                    Icons.Default.Check,
-                    contentDescription = "Selected",
-                    tint = Color.Black,
-                    modifier = Modifier.size(16.dp)
+                    Icons.Default.ColorLens,
+                    contentDescription = "Customize personal color from ${skin.name}",
+                    tint = Color.LightGray,
+                    modifier = Modifier.size(18.dp)
                 )
+            }
+            if (isSelected) {
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(skin.albumFrameColor),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = "Selected",
+                        tint = Color.Black,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
     }
+}
+
+@Composable
+private fun ThemeSwatchCircle(color: Color) {
+    Box(
+        modifier = Modifier
+            .size(14.dp)
+            .clip(CircleShape)
+            .background(color)
+            .border(1.dp, Color.White.copy(alpha = 0.5f), CircleShape)
+    )
 }

@@ -131,6 +131,7 @@ fun RockPlayerApp(
     val isFolderAuthorized by viewModel.isFolderAuthorized.collectAsState()
     val lockScreenPlayerEnabled by viewModel.lockScreenPlayerEnabled.collectAsState()
     val wakeScreenOnTrackChange by viewModel.wakeScreenOnTrackChange.collectAsState()
+    val showSongQualityAndType by viewModel.showSongQualityAndType.collectAsState()
 
     val connectedUsbDevices by viewModel.connectedUsbDevices.collectAsState()
     val usbStatusMessage by viewModel.usbStatusMessage.collectAsState()
@@ -289,6 +290,7 @@ fun RockPlayerApp(
                         PersistentMiniPlayerOverlay(
                             audioEngine = viewModel.audioEngine,
                             skin = currentSkin,
+                            showSongQualityAndType = showSongQualityAndType,
                             onBarClick = { viewModel.navigateTo(AppScreen.PLAYER) },
                             onPlayPause = { viewModel.togglePlayPause() },
                             onNext = { viewModel.playNext() },
@@ -323,6 +325,7 @@ fun RockPlayerApp(
                             isFolderAuthorized = isFolderAuthorized,
                             lockScreenPlayerEnabled = lockScreenPlayerEnabled,
                             wakeScreenOnTrackChange = wakeScreenOnTrackChange,
+                            showSongQualityAndType = showSongQualityAndType,
                             connectedUsbDevices = connectedUsbDevices,
                             usbStatusMessage = usbStatusMessage,
                             sourceFilter = sourceFilter,
@@ -351,6 +354,7 @@ fun RockPlayerApp(
                             PersistentMiniPlayerOverlay(
                                 audioEngine = viewModel.audioEngine,
                                 skin = currentSkin,
+                                showSongQualityAndType = showSongQualityAndType,
                                 onBarClick = { viewModel.navigateTo(AppScreen.PLAYER) },
                                 onPlayPause = { viewModel.togglePlayPause() },
                                 onNext = { viewModel.playNext() },
@@ -480,6 +484,7 @@ fun RockPlayerApp(
                         isFolderAuthorized = isFolderAuthorized,
                         lockScreenPlayerEnabled = lockScreenPlayerEnabled,
                         wakeScreenOnTrackChange = wakeScreenOnTrackChange,
+                        showSongQualityAndType = showSongQualityAndType,
                         connectedUsbDevices = connectedUsbDevices,
                         usbStatusMessage = usbStatusMessage,
                         sourceFilter = sourceFilter,
@@ -576,26 +581,24 @@ private fun AppScreenContent(
     connectedUsbDevices: List<UsbStorageDevice> = emptyList(),
     usbStatusMessage: String? = null,
     sourceFilter: LibrarySourceFilter = LibrarySourceFilter.ALL,
+    showSongQualityAndType: Boolean = false,
     onCloseApp: () -> Unit = {}
 ) {
     when (currentScreen) {
         AppScreen.PLAYER -> {
-            // High-frequency visualizer & position flows are collected ONLY when the Player screen is active
-            val currentPositionMs by viewModel.audioEngine.currentPositionMs.collectAsState()
-            val visualizerBars by viewModel.audioEngine.visualizerBars.collectAsState()
-            val visualizerPeaks by viewModel.audioEngine.visualizerPeaks.collectAsState()
-            val waveformPoints by viewModel.audioEngine.waveformPoints.collectAsState()
+            val emptyBars = remember { FloatArray(0) }
+            val emptyWave = remember { FloatArray(0) }
 
             SkinPlayerView(
                 currentSong = currentSong,
                 isPlaying = isPlaying,
-                currentPositionMs = currentPositionMs,
+                currentPositionMs = 0L,
                 durationMs = durationMs,
                 repeatMode = repeatMode,
                 isShuffle = isShuffle,
                 skin = currentSkin,
-                visualizerBars = visualizerBars,
-                waveform = waveformPoints,
+                visualizerBars = emptyBars,
+                waveform = emptyWave,
                 visualizerMode = visualizerMode,
                 onPlayPause = { viewModel.togglePlayPause() },
                 onNext = { viewModel.playNext() },
@@ -607,22 +610,25 @@ private fun AppScreenContent(
                 onOpenLibrary = { viewModel.navigateTo(AppScreen.LIBRARY) },
                 onOpenSettings = { viewModel.navigateTo(AppScreen.SETTINGS) },
                 onVisualizerModeChange = { viewModel.setVisualizerMode(it) },
-                visualizerPeaks = visualizerPeaks,
-                onCloseApp = onCloseApp
+                visualizerPeaks = null,
+                onCloseApp = onCloseApp,
+                positionFlow = viewModel.audioEngine.currentPositionMs,
+                barsFlow = viewModel.audioEngine.visualizerBars,
+                peaksFlow = viewModel.audioEngine.visualizerPeaks,
+                waveformFlow = viewModel.audioEngine.waveformPoints
             )
         }
 
         AppScreen.EQUALIZER -> {
-            // Visualizer flows collected ONLY when Equalizer view is open
-            val visualizerBars by viewModel.audioEngine.visualizerBars.collectAsState()
-            val visualizerPeaks by viewModel.audioEngine.visualizerPeaks.collectAsState()
-            val waveformPoints by viewModel.audioEngine.waveformPoints.collectAsState()
+            val customPresets by viewModel.customPresets.collectAsState()
+            val emptyBars = remember { FloatArray(0) }
+            val emptyWave = remember { FloatArray(0) }
 
             EqualizerView(
                 bands = equalizerBands,
                 currentPreset = currentPreset,
-                visualizerBars = visualizerBars,
-                waveform = waveformPoints,
+                visualizerBars = emptyBars,
+                waveform = emptyWave,
                 visualizerMode = visualizerMode,
                 isPlaying = isPlaying,
                 skin = currentSkin,
@@ -630,7 +636,14 @@ private fun AppScreenContent(
                 onPresetSelect = { viewModel.applyEqualizerPreset(it) },
                 onVisualizerModeChange = { viewModel.setVisualizerMode(it) },
                 albumArtUri = currentSong?.albumArtUri,
-                visualizerPeaks = visualizerPeaks
+                visualizerPeaks = null,
+                customPresets = customPresets,
+                onSavePersonalPreset = { viewModel.savePersonalPreset(it) },
+                onDeletePersonalPreset = { viewModel.deletePersonalPreset(it) },
+                onApplyPersonalPreset = { viewModel.applyPersonalPreset(it) },
+                barsFlow = viewModel.audioEngine.visualizerBars,
+                peaksFlow = viewModel.audioEngine.visualizerPeaks,
+                waveformFlow = viewModel.audioEngine.waveformPoints
             )
         }
 
@@ -649,6 +662,7 @@ private fun AppScreenContent(
                 connectedUsbDevices = connectedUsbDevices,
                 usbStatusMessage = usbStatusMessage,
                 sourceFilter = sourceFilter,
+                showSongQualityAndType = showSongQualityAndType,
                 onSourceFilterChange = { viewModel.setSourceFilter(it) },
                 onRefreshUsbDevices = { viewModel.refreshUsbDevices() },
                 onExploreUsbDirectory = { device, path, uri ->
@@ -672,6 +686,7 @@ private fun AppScreenContent(
 
         AppScreen.SETTINGS -> {
             val cachedTrackCount by viewModel.cachedTrackCount.collectAsState()
+            val customThemes by viewModel.customThemes.collectAsState()
             SettingsView(
                 autoPlayOnStart = autoPlayOnStart,
                 currentSkin = currentSkin,
@@ -680,7 +695,12 @@ private fun AppScreenContent(
                 lockScreenPlayerEnabled = lockScreenPlayerEnabled,
                 wakeScreenOnTrackChange = wakeScreenOnTrackChange,
                 cachedTrackCount = cachedTrackCount,
+                showSongQualityAndType = showSongQualityAndType,
+                onShowSongQualityAndTypeChange = { viewModel.setShowSongQualityAndType(it) },
                 onClearScanCache = { viewModel.clearMusicScanCache() },
+                customThemes = customThemes,
+                onSaveCustomTheme = { viewModel.saveCustomTheme(it) },
+                onDeleteCustomTheme = { viewModel.deleteCustomTheme(it) },
                 onAutoPlayChange = { viewModel.setAutoPlayOnStart(it) },
                 onSelectSkin = { viewModel.setSkinTheme(it) },
                 onLockScreenPlayerChange = { viewModel.setLockScreenPlayerEnabled(it) },

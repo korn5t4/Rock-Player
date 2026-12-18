@@ -15,6 +15,7 @@ import androidx.compose.animation.core.RepeatMode as AnimRepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -367,11 +368,13 @@ fun LockScreenMiniPlayerContent(
                                             contentScale = ContentScale.Crop
                                         )
                                     } else {
-                                        Icon(
-                                            painter = painterResource(id = R.drawable.ic_rock_hand),
+                                        Image(
+                                            painter = painterResource(id = R.drawable.ic_rock_medallion),
                                             contentDescription = "Rock Art",
-                                            tint = skin.albumFrameColor,
-                                            modifier = Modifier.size(36.dp)
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(58.dp)
+                                                .clip(CircleShape)
                                         )
                                     }
                                 }

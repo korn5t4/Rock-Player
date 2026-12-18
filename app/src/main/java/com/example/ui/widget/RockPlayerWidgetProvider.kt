@@ -168,7 +168,7 @@ class RockPlayerWidgetProvider : AppWidgetProvider() {
                     if (artBitmap != null) {
                         views.setImageViewBitmap(R.id.widget_album_art, artBitmap)
                     } else {
-                        views.setImageViewResource(R.id.widget_album_art, R.drawable.cover_electric_thunder)
+                        views.setImageViewResource(R.id.widget_album_art, R.drawable.ic_rock_medallion)
                     }
                 } else {
                     views.setTextViewText(R.id.widget_track_title, "Rock Player")
@@ -180,7 +180,7 @@ class RockPlayerWidgetProvider : AppWidgetProvider() {
                         views.setViewVisibility(R.id.widget_format_badge, android.view.View.GONE)
                     }
                     views.setProgressBar(R.id.widget_progress_bar, 100, 0, false)
-                    views.setImageViewResource(R.id.widget_album_art, R.drawable.cover_electric_thunder)
+                    views.setImageViewResource(R.id.widget_album_art, R.drawable.ic_rock_medallion)
                 }
 
                 appWidgetManager.updateAppWidget(appWidgetId, views)

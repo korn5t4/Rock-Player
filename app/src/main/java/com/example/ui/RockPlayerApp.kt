@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -61,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -159,13 +161,14 @@ fun RockPlayerApp(
                     containerColor = currentSkin.surfaceColor,
                     contentColor = Color.White,
                     header = {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_rock_hand),
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_rock_medallion),
                             contentDescription = "Rock Player",
-                            tint = currentSkin.albumFrameColor,
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .padding(top = 8.dp, bottom = 4.dp)
-                                .size(24.dp)
+                                .size(30.dp)
+                                .clip(CircleShape)
                         )
                     },
                     modifier = Modifier.testTag("bottom_nav_bar")
@@ -174,10 +177,14 @@ fun RockPlayerApp(
                         selected = currentScreen == AppScreen.PLAYER,
                         onClick = { viewModel.navigateTo(AppScreen.PLAYER) },
                         icon = {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_rock_hand),
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_rock_medallion),
                                 contentDescription = "Player",
-                                modifier = Modifier.size(20.dp)
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(CircleShape)
+                                    .alpha(if (currentScreen == AppScreen.PLAYER) 1f else 0.55f)
                             )
                         },
                         label = { Text("Player", fontSize = 10.sp, fontFamily = FontFamily.Monospace) },
@@ -374,10 +381,14 @@ fun RockPlayerApp(
                                 selected = currentScreen == AppScreen.PLAYER,
                                 onClick = { viewModel.navigateTo(AppScreen.PLAYER) },
                                 icon = {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_rock_hand),
+                                    Image(
+                                        painter = painterResource(id = R.drawable.ic_rock_medallion),
                                         contentDescription = "Player",
-                                        modifier = Modifier.size(22.dp)
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(CircleShape)
+                                            .alpha(if (currentScreen == AppScreen.PLAYER) 1f else 0.55f)
                                     )
                                 },
                                 label = { Text("Player", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },

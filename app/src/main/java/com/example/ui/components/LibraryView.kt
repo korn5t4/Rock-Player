@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -653,11 +654,13 @@ private fun LibraryContent(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_rock_hand),
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_rock_medallion),
                         contentDescription = null,
-                        tint = skin.albumFrameColor.copy(alpha = 0.4f),
-                        modifier = Modifier.size(72.dp)
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(84.dp)
+                            .clip(CircleShape)
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
@@ -753,8 +756,8 @@ private fun SongListItem(
                 contentDescription = "${song.title} artwork",
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
-                fallback = painterResource(id = R.drawable.ic_rock_hand),
-                error = painterResource(id = R.drawable.ic_rock_hand)
+                fallback = painterResource(id = R.drawable.ic_rock_medallion),
+                error = painterResource(id = R.drawable.ic_rock_medallion)
             )
             if (isCurrent && isPlaying) {
                 Box(
@@ -1059,10 +1062,13 @@ private fun LibraryDetailPane(
                         .fillMaxWidth(0.85f)
                         .testTag("detail_play_button")
                 ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_rock_hand),
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_rock_medallion),
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
@@ -1077,11 +1083,13 @@ private fun LibraryDetailPane(
                     modifier = Modifier.padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_rock_hand),
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_rock_medallion),
                         contentDescription = null,
-                        tint = skin.albumFrameColor.copy(alpha = 0.4f),
-                        modifier = Modifier.size(64.dp)
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(

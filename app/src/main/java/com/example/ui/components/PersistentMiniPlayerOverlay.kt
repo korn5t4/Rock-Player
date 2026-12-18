@@ -229,8 +229,8 @@ fun PersistentMiniPlayerOverlay(
                             .fillMaxSize()
                             .clip(RoundedCornerShape(6.dp)),
                         contentScale = ContentScale.Crop,
-                        fallback = painterResource(id = R.drawable.ic_rock_hand),
-                        error = painterResource(id = R.drawable.ic_rock_hand)
+                        fallback = painterResource(id = R.drawable.ic_rock_medallion),
+                        error = painterResource(id = R.drawable.ic_rock_medallion)
                     )
                 }
 

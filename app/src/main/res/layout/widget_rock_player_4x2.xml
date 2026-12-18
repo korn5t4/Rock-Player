@@ -103,7 +103,7 @@
                 android:layout_height="match_parent"
                 android:contentDescription="@string/app_name"
                 android:scaleType="centerCrop"
-                android:src="@drawable/cover_electric_thunder" />
+                android:src="@drawable/ic_rock_medallion" />
         </FrameLayout>
 
         <!-- Metadata & Progress Area -->

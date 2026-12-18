@@ -9,6 +9,7 @@ import com.example.ui.widget.RockPlayerWidgetProvider
 import com.example.ui.widget.RockPlayerWidget4x2Provider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -72,6 +73,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -1518,11 +1520,13 @@ fun SettingsView(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_rock_hand),
+            Image(
+                painter = painterResource(id = R.drawable.ic_rock_medallion),
                 contentDescription = null,
-                tint = currentSkin.albumFrameColor.copy(alpha = 0.5f),
-                modifier = Modifier.size(20.dp)
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(

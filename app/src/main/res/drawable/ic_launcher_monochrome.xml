@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer medallion ring inside 66dp safe zone -->
+    <path
+        android:pathData="M54,54 m-28,0 a28,28 0 1,0 56,0 a28,28 0 1,0 -56,0"
+        android:strokeColor="#000000"
+        android:strokeWidth="3.5" />
+    <!-- Rock hand silhouette centered inside ring -->
+    <group
+        android:scaleX="0.44"
+        android:scaleY="0.44"
+        android:translateX="32.5"
+        android:translateY="30">
+        <path
+            android:fillColor="#000000"
+            android:pathData="M32,84 L64,84 L64,90 L32,90 Z" />
+        <path
+            android:fillColor="#000000"
+            android:pathData="M33,80 C33,80 32,68 31,58 C30,48 29,38 29,18 C29,13 35,12 36,17 C37,23 38,38 39,44 C40,36 41,32 41,28 C41,25 46,25 47,28 C48,32 48,46 48,48 C49,43 50,34 50,30 C50,27 55,27 56,30 C57,34 57,48 57,50 C58,45 61,30 62,22 C63,16 69,17 69,22 C69,38 68,52 67,60 C66,69 64,80 64,80 Z" />
+    </group>
+</vector>

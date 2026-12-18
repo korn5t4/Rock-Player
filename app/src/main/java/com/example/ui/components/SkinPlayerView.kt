@@ -530,12 +530,13 @@ private fun AlbumArtSquare(
                     verticalArrangement = Arrangement.Center,
                     modifier = Modifier.padding(16.dp)
                 ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_rock_hand),
+                    Image(
+                        painter = painterResource(id = R.drawable.ic_rock_medallion),
                         contentDescription = "Rock Art",
-                        tint = Color(0xFF101014),
+                        contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(100.dp)
+                            .size(124.dp)
+                            .clip(CircleShape)
                             .testTag("rock_hand_art")
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -816,11 +817,13 @@ private fun PlayerTopBarSection(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_rock_hand),
+            Image(
+                painter = painterResource(id = R.drawable.ic_rock_medallion),
                 contentDescription = "Rock Player",
-                tint = skin.albumFrameColor,
-                modifier = Modifier.size(26.dp)
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
